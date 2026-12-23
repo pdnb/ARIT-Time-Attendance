@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { signOut } from '../app/actions.ts';
 import type { User } from '../lib/login.ts';
+import { Logo } from './Logo.tsx';
 
 type Item = { href: string; label: string; short: string; icon: ReactNode };
 const ADMIN: Item[] = [
@@ -23,7 +24,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
   return (
     <>
       <header className="topbar">
-        <Link href="/" className="brand">ลงเวลา ARIT</Link>
+        <Link href="/" className="brand"><Logo />SRU TimeView</Link>
         {links.length > 1 && <Menu mode="horizontal" selectedKeys={links.map((l) => l.href).filter((href) => path.startsWith(href))} items={links.map(({ href, label }) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />}
         <Dropdown
           trigger={['click']}

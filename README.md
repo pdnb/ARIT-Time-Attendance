@@ -1,4 +1,6 @@
-# ระบบลงเวลา ARIT
+# SRU TimeView
+
+ระบบตรวจสอบเวลาปฏิบัติงานบุคลากร (Attendance Monitoring & Analytics System)
 
 ดึงเวลาจากเครื่องสแกน HIP CMi681S มารวมใน PostgreSQL แล้วสรุปเวลาเข้า-ออกบนเว็บ (Next.js + Ant Design)
 อ่านจากเครื่องสแกนอย่างเดียว ไม่ลบหรือแก้ข้อมูลในเครื่อง
@@ -47,7 +49,7 @@ npm run worker
 - URL ของ authorize, token และ userinfo กับ scope ที่ต้องใช้
 - client ID และ client secret
 - ตัวอย่าง JSON จาก userinfo เพื่อดูว่ารหัสบุคลากรอยู่ช่องไหน
-- ให้ลงทะเบียน callback เป็น `<APP_URL>/login/sso/callback`
+- ให้ลงทะเบียน callback เป็น `https://timeview.sru.ac.th/login/sso/callback` (มาจาก `APP_URL`)
 
 เปิดใช้ตามลำดับนี้
 
@@ -57,7 +59,7 @@ npm run worker
 4. ใส่ค่าใน `.env` ให้ครบ แล้วเปิดเว็บใหม่
 
 ```ini
-APP_URL=https://time.example.ac.th
+APP_URL=https://timeview.sru.ac.th
 OAUTH_AUTHORIZE_URL=https://sso.example.ac.th/oauth/authorize
 OAUTH_TOKEN_URL=https://sso.example.ac.th/oauth/token
 OAUTH_USERINFO_URL=https://sso.example.ac.th/oauth/userinfo
