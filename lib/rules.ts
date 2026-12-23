@@ -45,6 +45,15 @@ export function monthRange(month: string): [string, string] {
   return [`${month}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
 }
 
+/** The month `n` steps away from a YYYY-MM month. */
+export function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+
+/** A finished day whose times are missing. Today is left out because its scans may still be on the way. */
+export const needsCheck = (day: Day, today: string) => day.date < today && (day.status === 'incomplete' || day.status === 'absent');
+
 export function computeDay(input: {
   date: string;
   scans?: { first: string; last: string; count: number };

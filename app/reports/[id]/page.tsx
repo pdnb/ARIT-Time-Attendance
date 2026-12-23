@@ -13,5 +13,5 @@ export default async function Page({ params, searchParams }: PageProps<'/reports
   if (!employee) notFound();
   const { month, thisMonth } = monthParam(await searchParams);
   const [row] = await getAttendance(...monthRange(month), employee.id);
-  return <Shell user={user}><PersonMonth employee={employee} days={row?.days ?? []} month={month} thisMonth={thisMonth} editable /></Shell>;
+  return <Shell user={user}><PersonMonth employee={employee} days={row?.days ?? []} month={month} thisMonth={thisMonth} /></Shell>;
 }

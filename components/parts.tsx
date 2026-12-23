@@ -22,11 +22,11 @@ export function Stats({ items }: { items: { label: string; value: ReactNode; ton
   );
 }
 
-export function StatusTags({ day }: { day: Day }) {
+export function StatusTags({ day, hideComplete = false }: { day: Day; hideComplete?: boolean }) {
   if (day.status === 'future') return <span className="muted">-</span>;
   return (
     <>
-      <Tag color={STATUS[day.status].color}>{day.status === 'off' && day.holiday ? day.holiday : STATUS[day.status].label}</Tag>
+      {!(hideComplete && day.status === 'complete') && <Tag color={STATUS[day.status].color}>{day.status === 'off' && day.holiday ? day.holiday : STATUS[day.status].label}</Tag>}
       {day.late > 0 && <Tag color="gold">สาย {day.late} นาที</Tag>}
       {day.early > 0 && <Tag color="gold">ออกก่อน {day.early} นาที</Tag>}
       {!day.workday && day.status !== 'off' && <Tag>วันหยุด</Tag>}
