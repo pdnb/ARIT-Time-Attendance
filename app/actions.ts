@@ -4,11 +4,13 @@ import { isIP } from 'node:net';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { q, tx } from '../lib/db.ts';
-import { applyImport, MAX_IMPORT_BYTES, planImport, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
+import { applyImport, signOutIfReassigned, MAX_IMPORT_BYTES, planImport, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
 import { createSession, endSession, login, setPassword, type User } from '../lib/login.ts';
+import { ssoEnabled } from '../lib/oauth.ts';
 import { hashPassword, temporaryPassword } from '../lib/passwords.ts';
 import { Problem } from '../lib/problem.ts';
 import { isDate, toMinutes, type Rules } from '../lib/rules.ts';
+import { MAX_STAFF_CODE, staffCode } from '../lib/staffCode.ts';
 import { clearSessionCookie, currentUser, sessionToken, setSessionCookie } from '../lib/session.ts';
 
 export type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
@@ -45,7 +47,8 @@ async function admin<T>(action: string, detail: unknown, work: (me: User) => Pro
     return { ok: true, data };
   } catch (e) {
     if (e instanceof Problem) return { ok: false, error: e.message };
-    if ((e as { code?: string }).code === '23505') return { ok: false, error: 'มีข้อมูลนี้อยู่แล้ว' };
+    const { code, constraint } = e as { code?: string; constraint?: string };
+    if (code === '23505') return { ok: false, error: constraint === 'employees_staff_code' ? 'รหัสบุคลากรนี้เป็นของพนักงานคนอื่นแล้ว' : 'มีข้อมูลนี้อยู่แล้ว' };
     console.error(action, e);
     return { ok: false, error: 'บันทึกไม่สำเร็จ กรุณาลองใหม่' };
   }
@@ -55,7 +58,7 @@ export async function signIn(values: { username: string; password: string }): Pr
   const username = String(values?.username ?? '').trim();
   const password = String(values?.password ?? '');
   const token = username.length <= 100 && password.length <= 200 ? await login(username, password) : null;
-  if (!token) return { ok: false, error: 'เข้าสู่ระบบไม่สำเร็จ ตรวจสอบรหัสพนักงานและรหัสผ่าน ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' };
+  if (!token) return { ok: false, error: ssoEnabled() ? 'เข้าสู่ระบบไม่สำเร็จ รหัสผ่านใช้ได้เฉพาะผู้ดูแล ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' : 'เข้าสู่ระบบไม่สำเร็จ ตรวจสอบรหัสพนักงานและรหัสผ่าน ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' };
   await setSessionCookie(token);
   redirect('/');
 }
@@ -69,6 +72,7 @@ export async function signOut() {
 export async function changePassword(values: { current: string; next: string }): Promise<Result> {
   const me = await currentUser();
   if (!me) redirect('/login');
+  if (!me.can_use_password) return { ok: false, error: 'บัญชีนี้เข้าด้วยบัญชีมหาวิทยาลัย ไม่มีรหัสผ่านให้เปลี่ยน' };
   const current = String(values?.current ?? '');
   const next = String(values?.next ?? '');
   if (next.length < 8 || next.length > 200) return { ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร' };
@@ -79,7 +83,7 @@ export async function changePassword(values: { current: string; next: string }):
   redirect('/');
 }
 
-export type EmployeeInput = { id?: number; code: string; name: string; department?: string; start_date?: string | null; end_date?: string | null };
+export type EmployeeInput = { id?: number; code: string; staff_code?: string | null; name: string; department?: string; start_date?: string | null; end_date?: string | null };
 
 export async function saveEmployee(v: EmployeeInput): Promise<Result> {
   return admin('employee.save', v, async () => {
@@ -88,13 +92,14 @@ export async function saveEmployee(v: EmployeeInput): Promise<Result> {
     const start = optionalDate(v.start_date, 'วันเริ่มงาน');
     const end = optionalDate(v.end_date, 'วันสิ้นสุด');
     if (start && end && end < start) throw new Problem('วันสิ้นสุดต้องไม่ก่อนวันเริ่มงาน');
-    const fields = [code, text(v.name, 'ชื่อ', 200), text(v.department, 'หน่วยงาน', 200, false), start, end];
+    const fields = [code, text(v.name, 'ชื่อ', 200), text(v.department, 'หน่วยงาน', 200, false), start, end, staffCode(text(v.staff_code, 'รหัสบุคลากร', MAX_STAFF_CODE, false)) || null];
     await tx(async (db) => {
       if (v.id === undefined) {
-        await db.query('INSERT INTO employees (code, name, department, start_date, end_date) VALUES ($1, $2, $3, $4, $5)', fields);
+        await db.query('INSERT INTO employees (code, name, department, start_date, end_date, staff_code) VALUES ($1, $2, $3, $4, $5, $6)', fields);
         return;
       }
-      const { rowCount } = await db.query('UPDATE employees SET code = $1, name = $2, department = $3, start_date = $4, end_date = $5 WHERE id = $6', [...fields, v.id]);
+      await signOutIfReassigned(db, 'e.id = $1', v.id, fields[5]);
+      const { rowCount } = await db.query('UPDATE employees SET code = $1, name = $2, department = $3, start_date = $4, end_date = $5, staff_code = $6 WHERE id = $7', [...fields, v.id]);
       if (!rowCount) throw new Problem('ไม่พบพนักงานนี้');
       await db.query('UPDATE users SET username = $1 WHERE employee_id = $2', [code, v.id]);
     });
@@ -122,8 +127,9 @@ export async function importEmployees(form: FormData): Promise<Result<number>> {
 export async function issuePassword(employeeId: number): Promise<Result<{ username: string; password: string }>> {
   return admin('account.password', { employeeId }, async (me) => {
     if (me.employee_id === employeeId) throw new Problem('เปลี่ยนรหัสผ่านของตัวเองที่เมนูเปลี่ยนรหัสผ่าน');
-    const [employee] = await q<{ code: string }>('SELECT code FROM employees WHERE id = $1', [employeeId]);
+    const [employee] = await q<{ code: string; role: string | null }>('SELECT e.code, u.role FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.id = $1', [employeeId]);
     if (!employee) throw new Problem('ไม่พบพนักงานนี้');
+    if (ssoEnabled() && employee.role !== 'admin') throw new Problem('พนักงานเข้าด้วยบัญชีมหาวิทยาลัย ออกรหัสผ่านได้เฉพาะผู้ดูแล');
     const password = temporaryPassword();
     const [user] = await q<{ id: number }>(
       `INSERT INTO users (username, password_hash, role, employee_id) VALUES ($1, $2, 'employee', $3)

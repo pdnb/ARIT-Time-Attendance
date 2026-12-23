@@ -13,14 +13,20 @@ async function file(rows: unknown[][], before?: string) {
 test('finds the table below a title and on another sheet', async () => {
   const rows = await readEmployeeFile(await file([['รายชื่อบุคลากร'], [], ['ลำดับ', 'รหัสพนักงาน', 'ชื่อ - นามสกุล', 'แผนก'], [1, 11, ' สมชาย   ใจดี ', 'งานบริการ'], [2, '๐๐๑๒', 'สมหญิง ดีใจ', null]], 'ปก'));
   assert.deepEqual(rows, [
-    { row: 4, code: '11', name: 'สมชาย ใจดี', department: 'งานบริการ', start_date: null, end_date: null },
-    { row: 5, code: '12', name: 'สมหญิง ดีใจ', department: '', start_date: null, end_date: null },
+    { row: 4, code: '11', name: 'สมชาย ใจดี', staff_code: '', department: 'งานบริการ', start_date: null, end_date: null },
+    { row: 5, code: '12', name: 'สมหญิง ดีใจ', staff_code: '', department: '', start_date: null, end_date: null },
   ]);
 });
 
 test('joins prefix, first name and surname', async () => {
   const [r] = await readEmployeeFile(await file([['รหัส', 'คำนำหน้า', 'ชื่อ', 'นามสกุล'], [7, 'นาย', 'สมชาย', 'ใจดี']]));
   assert.equal(r.name, 'นายสมชาย ใจดี');
+});
+
+test('keeps the staff code apart from the scanner code', async () => {
+  const rows = await readEmployeeFile(await file([['รหัสบุคลากร', 'รหัสพนักงาน', 'ชื่อ'], ['0011', 5, 'ก'], [' ๐๐๑๑ ', 6, 'ข'], [null, 7, 'ค']]));
+  assert.deepEqual(rows.map((r) => [r.code, r.staff_code, r.error]), [['5', '0011', 'รหัสบุคลากรซ้ำในแถว 3'], ['6', '0011', 'รหัสบุคลากรซ้ำในแถว 2'], ['7', '', undefined]]);
+  await assert.rejects(readEmployeeFile(await file([['รหัสบุคลากร', 'ชื่อ'], [11, 'ก']])), /ไม่พบหัวคอลัมน์/);
 });
 
 test('reports bad codes, repeated codes and unreadable dates', async () => {

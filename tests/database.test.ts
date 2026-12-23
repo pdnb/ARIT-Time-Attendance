@@ -5,8 +5,9 @@ import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mo
 import { getAttendance } from '../lib/attendance.ts';
 import { pool, q } from '../lib/db.ts';
 import { applyImport, planImport } from '../lib/employeeImport.ts';
-import { login, setPassword, userOf } from '../lib/login.ts';
+import { login, setPassword, ssoLogin, userOf } from '../lib/login.ts';
 import { prepareDatabase } from '../lib/setup.ts';
+import { mockEnv } from './mock-sso.ts';
 import { dueDevices, needsFullRead, syncDevice, type Device } from '../worker/sync.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -103,7 +104,7 @@ test('login, forced change, lockout and sign-out on reset', async () => {
 test('import adds and updates people, keeps empty cells and never touches the rest', async () => {
   await q("INSERT INTO employees (code, name, department, start_date) VALUES ('701', 'เดิม', 'งานเดิม', '2025-01-01'), ('702', 'ไม่อยู่ในไฟล์', '', NULL)");
   await q("INSERT INTO scans SELECT id, '703', '2025-03-04 08:00', '' FROM devices ORDER BY id LIMIT 1");
-  const blank = { department: '', start_date: null, end_date: null };
+  const blank = { staff_code: '', department: '', start_date: null, end_date: null };
   const file = [
     { ...blank, row: 2, code: '701', name: 'ใหม่' },
     { ...blank, row: 3, code: '703', name: 'คนใหม่' },
@@ -121,4 +122,57 @@ test('import adds and updates people, keeps empty cells and never touches the re
     { code: '703', name: 'คนใหม่', department: '', start_date: '2025-03-04' },
   ]);
   assert.deepEqual((await planImport(file.slice(0, 2))).map((r) => r.status), ['same', 'same']);
+});
+
+test('an older database gains the new columns and keeps its rows', async () => {
+  await q('ALTER TABLE employees DROP COLUMN staff_code');
+  await q("UPDATE users SET password_hash = 'x:y' WHERE password_hash IS NULL");
+  await q('ALTER TABLE users ALTER COLUMN password_hash SET NOT NULL');
+  const before = (await q('SELECT * FROM employees')).length;
+  assert.equal(await prepareDatabase(), null);
+  assert.equal((await q('SELECT staff_code FROM employees')).length, before);
+});
+
+test('university sign-in creates one account, and passwords stay for admins only', async (t) => {
+  t.after(() => { for (const k of Object.keys(mockEnv(''))) delete process.env[k]; });
+  await q(`INSERT INTO employees (code, name, staff_code, end_date) VALUES
+    ('801', 'หนึ่ง', 'T-001', NULL), ('802', 'สอง', 'T-002', NULL), ('803', 'ลาออก', 'T-003', '2020-01-01')`);
+  const people = await q<{ id: number }>("SELECT id FROM employees WHERE code IN ('801', '802') ORDER BY code");
+  await q("INSERT INTO users (username, password_hash, role, employee_id) VALUES ('802', 'x', 'employee', $1)", [people[1].id]);
+  const [two] = await q<{ id: number }>("SELECT id FROM users WHERE username = '802'");
+  await setPassword(two.id, 'temporary 2', true);
+
+  const results = await Promise.all([1, 2, 3, 4].map(() => ssoLogin('T-001')));
+  assert.ok(results.every((r) => 'token' in r));
+  assert.equal((await q("SELECT * FROM users WHERE username = '801'")).length, 1);
+  const one = (await userOf((results[0] as { token: string }).token))!;
+  assert.deepEqual([one.role, one.employee_id, one.must_change, one.can_use_password], ['employee', people[0].id, false, false]);
+  for (const guess of ['decoy', '', 'null']) assert.equal(await login('801', guess), null); // no password at all
+
+  assert.deepEqual(await ssoLogin('T-404'), { error: 'unknown' });
+  assert.deepEqual(await ssoLogin('801'), { error: 'unknown' }); // a scanner code is not a staff code
+  assert.deepEqual(await ssoLogin('T-003'), { error: 'closed' });
+
+  assert.equal((await userOf((await login('802', 'temporary 2'))!))!.must_change, true);
+  Object.assign(process.env, mockEnv('https://sso.example.ac.th', 'https://time.example.ac.th'));
+  assert.equal(await login('802', 'temporary 2'), null);
+  assert.equal((await userOf(((await ssoLogin('T-002')) as { token: string }).token))!.must_change, false);
+  await q("UPDATE users SET role = 'admin' WHERE id = $1", [two.id]);
+  const admin = (await userOf((await login('802', 'temporary 2'))!))!;
+  assert.deepEqual([admin.must_change, admin.can_use_password], [true, true]);
+  await q('UPDATE users SET active = false WHERE id = $1', [two.id]);
+  assert.deepEqual(await ssoLogin('T-002'), { error: 'closed' });
+});
+
+test('import fills in staff codes, refuses ones in use and signs out on change', async () => {
+  const row = { name: '', department: '', start_date: null, end_date: null };
+  await q("INSERT INTO employees (code, name, staff_code) VALUES ('901', 'เอ', 'S-1'), ('902', 'บี', NULL)");
+  const { token } = (await ssoLogin('S-1')) as { token: string };
+  const plan = await planImport([{ ...row, row: 2, code: '901', staff_code: '' }, { ...row, row: 3, code: '902', staff_code: 'S-1' }]);
+  assert.deepEqual(plan.map((r) => [r.status, r.staff_code]), [['same', 'S-1'], ['error', 'S-1']]);
+  await applyImport(await planImport([{ ...row, row: 2, code: '902', staff_code: 'S-2' }]));
+  assert.ok(await userOf(token));
+  await applyImport(await planImport([{ ...row, row: 2, code: '901', staff_code: 'S-9' }]));
+  assert.equal(await userOf(token), null);
+  assert.deepEqual(await q("SELECT code, staff_code FROM employees WHERE code IN ('901', '902') ORDER BY code"), [{ code: '901', staff_code: 'S-9' }, { code: '902', staff_code: 'S-2' }]);
 });
