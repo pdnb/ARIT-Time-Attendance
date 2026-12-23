@@ -24,7 +24,7 @@ a, button { touch-action: manipulation; }
 .search { max-width: 300px; margin-bottom: 12px; }
 .sync { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
-.inline-form { row-gap: 12px; margin-bottom: 16px; }
+.inline-form.ant-form { row-gap: 12px; margin-bottom: 16px; }
 
 /* Summary numbers */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 20px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
