@@ -21,12 +21,12 @@ export function encodeRecord32({ id, s = 0, ...rest }) {
   return b;
 }
 
-/** Simulated terminal. `echo` selects the newer firmware: echoed request numbers and block checksums. `reply(request, normalReply)` may replace a reply; null means stay silent. */
+/** Simulated terminal. Like the real older firmware, it ignores the requested block number: block 0 restarts the list, anything else gets the next block. `echo` selects the newer firmware: echoed request numbers and block checksums. `reply(request, normalReply)` may replace a reply; null means stay silent. */
 export async function mockDevice(t, { records = [], names = {}, count = records.length, chunk = Infinity, deviceId = 1, echo = false, reply } = {}) {
   const trailer = echo ? 4 : 2;
   const requests = [];
   const all = Buffer.concat(records);
-  const answer = (q) => {
+  const answer = (q, state) => {
     switch (q[3]) {
       case 0x80: return Buffer.from(OK, 'hex');
       case 0xb4: {
@@ -42,7 +42,8 @@ export async function mockDevice(t, { records = [], names = {}, count = records.
         return r;
       }
       case 0xa4: {
-        const at = q.readUInt16LE(10) * 1024;
+        state.block = q.readUInt16LE(10) === 0 ? 0 : state.block + 1;
+        const at = state.block * 1024;
         const r = Buffer.alloc(1036 + trailer);
         r.write(OK + '55aa', 'hex');
         r.fill(0xff, 12, 1036);
@@ -54,6 +55,7 @@ export async function mockDevice(t, { records = [], names = {}, count = records.
   };
   const server = net.createServer((s) => {
     let buf = Buffer.alloc(0);
+    const state = { block: 0 };
     s.on('error', () => {});
     s.on('data', (d) => {
       buf = Buffer.concat([buf, d]);
@@ -61,7 +63,7 @@ export async function mockDevice(t, { records = [], names = {}, count = records.
         const q = buf.subarray(0, 16);
         buf = buf.subarray(16);
         requests.push(q.toString('hex'));
-        const normal = answer(q);
+        const normal = answer(q, state);
         normal[2] = deviceId;
         if (echo) q.copy(normal, 8, 14, 16);
         const r = reply ? reply(q, normal, s) : normal;

@@ -9,7 +9,7 @@ export async function getRules(): Promise<Rules> {
   return { ...DEFAULT_RULES, ...row?.value };
 }
 
-/** Attendance of everyone employed at some point in the range, or of one person. */
+/** Attendance of everyone employed at some point in the range, or of one person. Scanners that are turned off do not count. */
 export async function getAttendance(from: string, to: string, employeeId?: number, now: Now = thaiNow()): Promise<EmployeeDays[]> {
   const [rules, employees, scans, adjustments, holidays] = await Promise.all([
     getRules(),
@@ -22,7 +22,7 @@ export async function getAttendance(from: string, to: string, employeeId?: numbe
     q<{ code: string; date: string; first: string; last: string; count: number }>(
       `SELECT s.employee_code AS code, s.scanned_at::date AS date, to_char(min(s.scanned_at), 'HH24:MI') AS first,
               to_char(max(s.scanned_at), 'HH24:MI') AS last, count(*)::int AS count
-       FROM scans s JOIN employees e ON e.code = s.employee_code
+       FROM scans s JOIN employees e ON e.code = s.employee_code JOIN devices d ON d.id = s.device_id AND d.enabled
        WHERE s.scanned_at >= $1::date AND s.scanned_at < $2::date + 1 AND ($3::int IS NULL OR e.id = $3)
        GROUP BY 1, 2`,
       [from, to, employeeId ?? null],
@@ -66,6 +66,7 @@ export async function getDevices(): Promise<DeviceStatus[]> {
 export async function getUnknownCodes() {
   return q<{ code: string; count: number; first: string; last: string }>(
     `SELECT employee_code AS code, count(*)::int AS count, min(scanned_at)::date AS first, max(scanned_at)::date AS last
-     FROM scans s WHERE NOT EXISTS (SELECT FROM employees e WHERE e.code = s.employee_code) GROUP BY 1 ORDER BY max(scanned_at) DESC`,
+     FROM scans s JOIN devices d ON d.id = s.device_id AND d.enabled
+     WHERE NOT EXISTS (SELECT FROM employees e WHERE e.code = s.employee_code) GROUP BY 1 ORDER BY max(scanned_at) DESC`,
   );
 }

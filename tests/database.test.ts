@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mock-device.js';
-import { getAttendance } from '../lib/attendance.ts';
+import { getAttendance, getUnknownCodes } from '../lib/attendance.ts';
 import { pool, q, tx } from '../lib/db.ts';
 import { applyImport, planImport, signOutIfReassigned } from '../lib/employeeImport.ts';
 import { login, setPassword, ssoLogin, userOf } from '../lib/login.ts';
@@ -279,4 +279,36 @@ test('a replaced staff code also stops the old holder’s notices', async () => 
   assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), true);
   await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, 'someone-else'));
   assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), false);
+});
+
+test('a scanner that is turned off is not read and its times do not count until it is back on', async (t) => {
+  await fresh();
+  t.after(() => q('UPDATE devices SET enabled = true, sync_requested = false'));
+  await readAt('2026-12-21T00:00');
+  const me = await subscriber();
+  const [on, off] = await q<Device>('SELECT * FROM devices ORDER BY id');
+  await scan(me.code, '2026-12-22T08:05');
+  await q("INSERT INTO scans VALUES ($1, $2, '2026-12-22 16:45', ''), ($1, '99999', '2026-12-22 08:00', '')", [off.id, me.code]);
+  const times = async () => {
+    const [row] = await getAttendance('2026-12-22', '2026-12-22', me.employeeId, { date: '2026-12-31', minutes: 0 });
+    return [row.days[0].in, row.days[0].out];
+  };
+  const unknown = async () => (await getUnknownCodes()).some((u) => u.code === '99999');
+  const turn = (enabled: boolean) => q('UPDATE devices SET enabled = $2, sync_requested = true WHERE id = $1', [off.id, enabled]);
+  await q('UPDATE devices SET sync_requested = true');
+
+  await turn(false);
+  assert.deepEqual((await dueDevices()).map((d) => d.id), [on.id]);
+  assert.deepEqual(await times(), ['08:05', null]);
+  assert.equal(await unknown(), false);
+  const box = outbox();
+  await sendNotices(wall('2026-12-22T16:50'), box.send);
+  assert.deepEqual(box.messages, []);
+  assert.equal(await scans(), 3);
+
+  await turn(true);
+  assert.deepEqual(await times(), ['08:05', '16:45']);
+  assert.equal(await unknown(), true);
+  await sendNotices(wall('2026-12-22T16:50'), box.send);
+  assert.deepEqual(box.messages, [{ to: me.code, body: 'บันทึกการสแกน 16:45 น.' }]);
 });

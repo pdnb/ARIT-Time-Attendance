@@ -106,7 +106,7 @@ async function deliver(to: Recipient, body: string, ttlSeconds: number, send: Se
 async function announceScans(to: Recipient, now: number, send: Send, errors: string[]) {
   const from = wallText(now - SCAN_MAX_AGE_MS - SAME_VISIT_MINUTES * MINUTE);
   const [scans, sent] = await Promise.all([
-    q<{ at: string }>('SELECT scanned_at AS at FROM scans WHERE employee_code = $1 AND scanned_at >= $2 ORDER BY 1', [to.code, from]),
+    q<{ at: string }>('SELECT s.scanned_at AS at FROM scans s JOIN devices d ON d.id = s.device_id AND d.enabled WHERE s.employee_code = $1 AND s.scanned_at >= $2 ORDER BY 1', [to.code, from]),
     q<{ key: string }>("SELECT key FROM notices WHERE employee_id = $1 AND kind = 'scan' AND key >= $2", [to.employee_id, from]),
   ]);
   const visits = newVisits(scans.map((s) => wallMs(s.at)), sent.map((s) => wallMs(s.key)), now, toWallMs(to.since));
