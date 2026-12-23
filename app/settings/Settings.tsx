@@ -106,7 +106,7 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
       />
       <Modal title={device?.id ? 'แก้ไขเครื่องสแกน' : 'เพิ่มเครื่องสแกน'} open={Boolean(device)} onCancel={() => setDevice(null)} onOk={deviceForm.submit} okText="บันทึก" confirmLoading={pending} destroyOnHidden>
         {device && (
-          <Form form={deviceForm} layout="vertical" initialValues={device} onFinish={(v) => run(() => saveDevice({ ...v, id: device.id }), 'บันทึกแล้ว', () => setDevice(null))}>
+          <Form form={deviceForm} clearOnDestroy layout="vertical" initialValues={device} onFinish={(v) => run(() => saveDevice({ ...v, id: device.id }), 'บันทึกแล้ว', () => setDevice(null))}>
             <Form.Item name="name" label="ชื่อเครื่อง" rules={required}><Input maxLength={100} placeholder="เช่น ประตูหน้า" /></Form.Item>
             <Form.Item name="host" label="IP" rules={required}><Input /></Form.Item>
             <Form.Item name="port" label="พอร์ต" rules={required}><InputNumber min={1} max={65535} precision={0} /></Form.Item>
