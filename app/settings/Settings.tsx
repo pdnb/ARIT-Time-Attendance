@@ -111,7 +111,7 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
             <Form.Item name="host" label="IP" rules={required}><Input /></Form.Item>
             <Form.Item name="port" label="พอร์ต" rules={required}><InputNumber min={1} max={65535} precision={0} /></Form.Item>
             <Form.Item name="device_no" label="หมายเลขเครื่อง (Device ID)" rules={required}><InputNumber min={1} max={255} precision={0} /></Form.Item>
-            <Form.Item name="enabled" label="ดึงข้อมูลจากเครื่องนี้" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="enabled" label="ใช้ข้อมูลจากเครื่องนี้" valuePropName="checked" extra="ถ้าปิด ระบบจะหยุดดึงข้อมูล และไม่นับเวลาจากเครื่องนี้ในรายงานทุกเดือน เปิดกลับได้โดยข้อมูลไม่หาย"><Switch /></Form.Item>
           </Form>
         )}
       </Modal>
