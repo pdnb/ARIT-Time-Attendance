@@ -1,11 +1,10 @@
-import type { ReactNode } from 'react';
 import { weekday } from '../lib/format.ts';
 import type { Day } from '../lib/rules.ts';
 import { DayBar, type Work } from './DayBar.tsx';
 import { StatusTags, TimeRange } from './parts.tsx';
 
 /** One day in a phone-sized list. */
-export function DayLine({ day, work, action }: { day: Day; work: Work; action?: ReactNode }) {
+export function DayLine({ day, work }: { day: Day; work: Work }) {
   return (
     <div className={`day-line ${day.workday ? '' : 'off'}`}>
       <div className="date"><b>{Number(day.date.slice(8))}</b> {weekday(day.date)}</div>
@@ -15,7 +14,6 @@ export function DayLine({ day, work, action }: { day: Day; work: Work; action?: 
         {day.status === 'off' ? day.holiday ?? 'วันหยุด' : <div className="tags"><StatusTags day={day} hideComplete /></div>}
         <Note day={day} />
       </div>
-      {action}
     </div>
   );
 }
