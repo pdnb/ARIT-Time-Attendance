@@ -21,7 +21,7 @@ async function signIn(config: OAuthConfig, params: URLSearchParams): Promise<str
       await setSessionCookie(result.token);
       return null;
     }
-    return result.error === 'unknown' ? `ยังไม่มีรหัสบุคลากร ${staff} ในระบบลงเวลา แจ้งรหัสนี้กับผู้ดูแลระบบ` : 'บัญชีนี้ถูกปิดหรือพ้นวันสิ้นสุดงานแล้ว ติดต่อผู้ดูแลระบบ';
+    return result.error === 'unknown' ? `ยังไม่มีรหัสบุคลากร ${staff} ใน SRU TimeView แจ้งรหัสนี้กับผู้ดูแลระบบ` : 'บัญชีนี้ถูกปิดหรือพ้นวันสิ้นสุดงานแล้ว ติดต่อผู้ดูแลระบบ';
   } catch (e) {
     if (!(e instanceof OAuthError)) console.error('University sign-in', e);
     else if (e.kind === 'failed' || e.kind === 'no-code') console.error('University sign-in:', e.message);
