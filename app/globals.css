@@ -109,7 +109,7 @@ button.stat:focus-visible { outline-offset: -3px; }
 .my .month-nav .ant-picker { height: 44px; }
 .my .month-nav .ant-picker input { font-size: 16px; }
 .my .stats { grid-template-columns: repeat(3, 1fr); margin-bottom: 8px; }
-.my .stat { padding: 12px; }
+.my .stat { padding: 12px; text-align: center; }
 .my .stat b { font-size: 24px; }
 .my .extra { margin: 0 0 8px; color: var(--muted); }
 .my ul.extra { display: flex; flex-wrap: wrap; gap: 0 16px; list-style: none; padding: 0; }
