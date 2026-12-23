@@ -56,7 +56,6 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
         />
         {extra.length > 0 && <ul className="extra">{extra.map((t) => <li key={t}>{t}</li>)}</ul>}
         <Segmented block value={filter} onChange={setFilter} options={[{ value: 'all', label: 'ทั้งหมด' }, { value: 'check', label: 'ต้องตรวจสอบ' }]} />
-        {check.length > 0 && <p className="extra">ถ้าเวลาไม่ถูกต้อง ติดต่อผู้ดูแลระบบ</p>}
         {shown.length > 0 ? (
           <ul key={filter} className={`rows ${loading ? 'loading' : ''}`} aria-busy={loading}>{shown.map((d, i) => <li key={d.date} style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}><DayLine day={d} work={work} /></li>)}</ul>
         ) : (
