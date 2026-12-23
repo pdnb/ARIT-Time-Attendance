@@ -1,3 +1,4 @@
+import '@fontsource-variable/anuphan';
 import './globals.css';
 import { AntdRegistry } from '@ant-design/nextjs-registry';
 import type { Metadata } from 'next';
