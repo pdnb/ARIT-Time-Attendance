@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS employees (
 );
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS staff_code text; -- ID the university sign-in sends
 CREATE UNIQUE INDEX IF NOT EXISTS employees_staff_code ON employees (staff_code);
+-- For ThaID. Only a keyed hash (lib/citizenId.ts) and the last four digits, never the citizen ID itself.
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS citizen_hash text;
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS citizen_last4 text CHECK ((citizen_hash IS NULL) = (citizen_last4 IS NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS employees_citizen_hash ON employees (citizen_hash);
 
 CREATE TABLE IF NOT EXISTS users (
   id serial PRIMARY KEY,

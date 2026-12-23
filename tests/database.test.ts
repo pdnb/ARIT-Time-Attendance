@@ -4,11 +4,12 @@ import { after, before, beforeEach, test } from 'node:test';
 import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mock-device.js';
 import { getAttendance, getUnknownCodes } from '../lib/attendance.ts';
 import { pool, q, tx } from '../lib/db.ts';
-import { applyImport, planImport, signOutIfReassigned } from '../lib/employeeImport.ts';
+import { citizenHash } from '../lib/citizenId.ts';
+import { applyImport, planImport, publicRow, signOutIfReassigned } from '../lib/employeeImport.ts';
 import { login, setPassword, ssoLogin, userOf } from '../lib/login.ts';
 import { hasPushSubscription, removePushSubscription, savePushSubscription, sendNotices, type Send } from '../lib/notices.ts';
 import { prepareDatabase } from '../lib/setup.ts';
-import { mockEnv } from './mock-sso.ts';
+import { mockEnv, mockThaidEnv, testCitizen } from './mock-sso.ts';
 import { dueDevices, needsFullRead, syncDevice, type Device } from '../worker/sync.ts';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -105,7 +106,7 @@ test('login, forced change, lockout and sign-out on reset', async () => {
 test('import adds and updates people, keeps empty cells and never touches the rest', async () => {
   await q("INSERT INTO employees (code, name, department, start_date) VALUES ('701', 'เดิม', 'งานเดิม', '2025-01-01'), ('702', 'ไม่อยู่ในไฟล์', '', NULL)");
   await q("INSERT INTO scans SELECT id, '703', '2025-03-04 08:00', '' FROM devices ORDER BY id LIMIT 1");
-  const blank = { staff_code: '', department: '', start_date: null, end_date: null };
+  const blank = { staff_code: '', citizen_id: '', department: '', start_date: null, end_date: null };
   const file = [
     { ...blank, row: 2, code: '701', name: 'ใหม่' },
     { ...blank, row: 3, code: '703', name: 'คนใหม่' },
@@ -127,11 +128,12 @@ test('import adds and updates people, keeps empty cells and never touches the re
 
 test('an older database gains the new columns and keeps its rows', async () => {
   await q('ALTER TABLE employees DROP COLUMN staff_code');
+  await q('ALTER TABLE employees DROP COLUMN citizen_hash, DROP COLUMN IF EXISTS citizen_last4');
   await q("UPDATE users SET password_hash = 'x:y' WHERE password_hash IS NULL");
   await q('ALTER TABLE users ALTER COLUMN password_hash SET NOT NULL');
   const before = (await q('SELECT * FROM employees')).length;
   assert.equal(await prepareDatabase(), null);
-  assert.equal((await q('SELECT staff_code FROM employees')).length, before);
+  assert.equal((await q('SELECT staff_code, citizen_hash, citizen_last4 FROM employees')).length, before);
 });
 
 test('university sign-in creates one account, and passwords stay for admins only', async (t) => {
@@ -166,7 +168,7 @@ test('university sign-in creates one account, and passwords stay for admins only
 });
 
 test('import fills in staff codes, refuses ones in use and signs out on change', async () => {
-  const row = { name: '', department: '', start_date: null, end_date: null };
+  const row = { citizen_id: '', name: '', department: '', start_date: null, end_date: null };
   await q("INSERT INTO employees (code, name, staff_code) VALUES ('901', 'เอ', 'S-1'), ('902', 'บี', NULL)");
   const { token } = (await ssoLogin('S-1')) as { token: string };
   const plan = await planImport([{ ...row, row: 2, code: '901', staff_code: '' }, { ...row, row: 3, code: '902', staff_code: 'S-1' }]);
@@ -176,6 +178,57 @@ test('import fills in staff codes, refuses ones in use and signs out on change',
   await applyImport(await planImport([{ ...row, row: 2, code: '901', staff_code: 'S-9' }]));
   assert.equal(await userOf(token), null);
   assert.deepEqual(await q("SELECT code, staff_code FROM employees WHERE code IN ('901', '902') ORDER BY code"), [{ code: '901', staff_code: 'S-9' }, { code: '902', staff_code: 'S-2' }]);
+});
+
+test('ThaID and the university account lead to the same account', async (t) => {
+  t.after(() => { for (const k of Object.keys(mockThaidEnv(''))) delete process.env[k]; });
+  Object.assign(process.env, mockThaidEnv('https://thaid.example.th', 'https://time.example.ac.th'));
+  const [one, two] = [testCitizen(811), testCitizen(812)].map(citizenHash);
+  await q(`INSERT INTO employees (code, name, staff_code, citizen_hash, citizen_last4, end_date) VALUES
+    ('811', 'หนึ่ง', 'T-811', $1, '0000', NULL), ('812', 'ลาออก', NULL, $2, '0000', '2020-01-01')`, [one, two]);
+  const results = await Promise.all([ssoLogin(one, 'citizen_hash'), ssoLogin('T-811'), ssoLogin(one, 'citizen_hash')]);
+  const ids = await Promise.all(results.map(async (r) => (await userOf((r as { token: string }).token))!.id));
+  assert.equal(new Set(ids).size, 1);
+  assert.deepEqual(await ssoLogin(two, 'citizen_hash'), { error: 'closed' });
+  assert.deepEqual(await ssoLogin(citizenHash(testCitizen(813)), 'citizen_hash'), { error: 'unknown' });
+  assert.deepEqual(await ssoLogin(one), { error: 'unknown' }); // not a staff code
+  await setPassword(ids[0], 'temporary 811', true);
+  assert.equal(await login('811', 'temporary 811'), null); // passwords are for admins while ThaID is on
+  await q('UPDATE users SET active = false WHERE id = $1', [ids[0]]);
+  assert.deepEqual(await ssoLogin(one, 'citizen_hash'), { error: 'closed' });
+  await assert.rejects(q("UPDATE employees SET citizen_last4 = NULL WHERE code = '811'"), /check constraint/);
+});
+
+test('import stores citizen IDs as a hash, keeps them on empty cells and signs out on change', async (t) => {
+  t.after(() => { delete process.env.CITIZEN_ID_KEY; });
+  const row = { row: 2, name: '', staff_code: '', department: '', start_date: null, end_date: null };
+  const [a, b] = [testCitizen(821), testCitizen(822)];
+  await q("INSERT INTO employees (code, name, staff_code) VALUES ('821', 'เอ', 'C-1'), ('822', 'บี', NULL)");
+  const put = async (code: string, citizen_id: string) => applyImport(await planImport([{ ...row, code, citizen_id }]));
+  await assert.rejects(put('821', a), /CITIZEN_ID_KEY/);
+  process.env.CITIZEN_ID_KEY = 'k'.repeat(64);
+
+  const { token } = (await ssoLogin('C-1')) as { token: string };
+  const saved = await put('821', a);
+  assert.ok(await userOf(token)); // filling it in the first time signs nobody out
+  const [stored] = await q("SELECT * FROM employees WHERE code = '821'");
+  assert.deepEqual([stored.citizen_hash, stored.citizen_last4], [citizenHash(a), a.slice(-4)]);
+  for (const shown of [saved, stored]) assert.ok(!JSON.stringify(shown).includes(a));
+  assert.ok(!('citizen_hash' in saved[0]));
+
+  assert.equal((await planImport([{ ...row, code: '821', citizen_id: '' }]))[0].status, 'same');
+  const [taken] = await planImport([{ ...row, code: '822', citizen_id: a }]);
+  assert.match(taken.error!, /เป็นของ เอ/);
+  assert.ok(!JSON.stringify(publicRow(taken)).includes(a));
+
+  await tx((db) => signOutIfReassigned(db, 'e.code = $1', '821', { staff_code: 'C-1' })); // citizen ID left as it is
+  assert.ok(await userOf(token));
+  await put('821', b);
+  assert.equal(await userOf(token), null);
+
+  const again = (await ssoLogin('C-1')) as { token: string };
+  await tx((db) => signOutIfReassigned(db, 'e.code = $1', '821', { staff_code: 'C-1', citizen_hash: null })); // removed
+  assert.equal(await userOf(again.token), null);
 });
 
 const wall = (s: string) => new Date(`${s}+07:00`);
@@ -275,9 +328,9 @@ test('a replaced staff code also stops the old holder’s notices', async () => 
   await fresh();
   const me = await subscriber();
   await q('UPDATE employees SET staff_code = $2 WHERE id = $1', [me.employeeId, `S${me.code}`]);
-  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, `S${me.code}`));
+  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, { staff_code: `S${me.code}` }));
   assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), true);
-  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, 'someone-else'));
+  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, { staff_code: 'someone-else' }));
   assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), false);
 });
 

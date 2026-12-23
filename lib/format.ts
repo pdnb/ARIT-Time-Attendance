@@ -13,6 +13,9 @@ export const longDate = (d: string) => longFormat.format(utc(d));
 export const monthName = (m: string) => monthFormat.format(utc(`${m}-01`));
 export const moment = (iso: string) => momentFormat.format(new Date(iso));
 
+/** Keeps the usual grouping of a citizen ID but shows only the last four digits. */
+export const maskCitizen = (last4: string) => `x-xxxx-xxxx${last4[0]}-${last4.slice(1, 3)}-${last4[3]}`;
+
 export const STATUS: Record<Status, { label: string; color: string }> = {
   complete: { label: 'ครบ', color: 'green' },
   working: { label: 'กำลังทำงาน', color: 'blue' },

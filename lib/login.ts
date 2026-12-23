@@ -11,7 +11,7 @@ const LOCK_MINUTES = 15;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 let decoy: Promise<string> | undefined;
 
-/** Returns a session token, or null with no hint about which part was wrong. Only admins have passwords while the university sign-in is on. */
+/** Returns a session token, or null with no hint about which part was wrong. Only admins have passwords while the university or ThaID sign-in is on. */
 export async function login(username: string, password: string): Promise<string | null> {
   // Count the attempt before checking it, so parallel guesses cannot slip past the limit.
   const [user] = await q<{ id: number; password_hash: string }>(
@@ -26,13 +26,13 @@ export async function login(username: string, password: string): Promise<string 
   return createSession(user.id);
 }
 
-/** Signs in the employee with this staff code, creating their account the first time. */
-export async function ssoLogin(staffCode: string): Promise<{ token: string } | { error: 'unknown' | 'closed' }> {
+/** Signs in the employee with this staff code or citizen ID hash, creating their account the first time. */
+export async function ssoLogin(value: string, by: 'staff_code' | 'citizen_hash' = 'staff_code'): Promise<{ token: string } | { error: 'unknown' | 'closed' }> {
   const find = async () =>
     (await q<{ id: number; code: string; user_id: number | null; active: boolean | null; ended: boolean | null }>(
       `SELECT e.id, e.code, u.id AS user_id, u.active, e.end_date < (now() AT TIME ZONE 'Asia/Bangkok')::date AS ended
-       FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.staff_code = $1`,
-      [staffCode],
+       FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.${by} = $1`,
+      [value],
     ))[0];
   let person = await find();
   if (!person) return { error: 'unknown' };

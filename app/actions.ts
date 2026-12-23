@@ -4,7 +4,8 @@ import { isIP } from 'node:net';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { q, tx } from '../lib/db.ts';
-import { applyImport, signOutIfReassigned, MAX_IMPORT_BYTES, planImport, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
+import { citizenHash, citizenId, isCitizenId } from '../lib/citizenId.ts';
+import { applyImport, signOutIfReassigned, MAX_IMPORT_BYTES, planImport, publicRow, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
 import { createSession, endSession, login, setPassword, type User } from '../lib/login.ts';
 import { ssoEnabled } from '../lib/oauth.ts';
 import { hashPassword, temporaryPassword } from '../lib/passwords.ts';
@@ -36,6 +37,11 @@ const time = (v: unknown, label: string): string => {
   return v;
 };
 
+const TAKEN: Record<string, string> = {
+  employees_staff_code: 'รหัสบุคลากรนี้เป็นของพนักงานคนอื่นแล้ว',
+  employees_citizen_hash: 'เลขบัตรประชาชนนี้เป็นของพนักงานคนอื่นแล้ว',
+};
+
 /** Every admin action goes through here: checks the role on the server and records what was done (not when `record` is false). */
 async function admin<T>(action: string, detail: unknown, work: (me: User) => Promise<T>, record = true): Promise<Result<T>> {
   try {
@@ -49,7 +55,7 @@ async function admin<T>(action: string, detail: unknown, work: (me: User) => Pro
   } catch (e) {
     if (e instanceof Problem) return { ok: false, error: e.message };
     const { code, constraint } = e as { code?: string; constraint?: string };
-    if (code === '23505') return { ok: false, error: constraint === 'employees_staff_code' ? 'รหัสบุคลากรนี้เป็นของพนักงานคนอื่นแล้ว' : 'มีข้อมูลนี้อยู่แล้ว' };
+    if (code === '23505') return { ok: false, error: TAKEN[constraint ?? ''] ?? 'มีข้อมูลนี้อยู่แล้ว' };
     console.error(action, e);
     return { ok: false, error: 'บันทึกไม่สำเร็จ กรุณาลองใหม่' };
   }
@@ -73,7 +79,7 @@ export async function signOut() {
 export async function changePassword(values: { current: string; next: string }): Promise<Result> {
   const me = await currentUser();
   if (!me) redirect('/login');
-  if (!me.can_use_password) return { ok: false, error: 'บัญชีนี้เข้าด้วยบัญชีมหาวิทยาลัย ไม่มีรหัสผ่านให้เปลี่ยน' };
+  if (!me.can_use_password) return { ok: false, error: 'บัญชีนี้ไม่ได้ใช้รหัสผ่าน จึงไม่มีรหัสผ่านให้เปลี่ยน' };
   const current = String(values?.current ?? '');
   const next = String(values?.next ?? '');
   if (next.length < 8 || next.length > 200) return { ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร' };
@@ -124,24 +130,33 @@ export async function pushState(endpoint: string): Promise<Result<boolean>> {
   return { ok: true, data: await hasPushSubscription(me.id, String(endpoint)) };
 }
 
-export type EmployeeInput = { id?: number; code: string; staff_code?: string | null; name: string; department?: string; start_date?: string | null; end_date?: string | null };
+export type EmployeeInput = { id?: number; code: string; staff_code?: string | null; citizen_id?: string; remove_citizen?: boolean; name: string; department?: string; start_date?: string | null; end_date?: string | null };
 
-export async function saveEmployee(v: EmployeeInput): Promise<Result> {
-  return admin('employee.save', v, async () => {
+/** An empty `citizen_id` keeps the stored one, because the form cannot show it. */
+export async function saveEmployee({ citizen_id, remove_citizen, ...v }: EmployeeInput): Promise<Result> {
+  // The full citizen ID must not reach the audit log.
+  const detail: Record<string, unknown> = { ...v };
+  return admin('employee.save', detail, async () => {
     const code = text(v.code, 'รหัสพนักงาน', 16);
     if (!/^(0|[1-9]\d*)$/.test(code)) throw new Problem('รหัสพนักงานต้องเป็นตัวเลข ไม่ขึ้นต้นด้วย 0');
     const start = optionalDate(v.start_date, 'วันเริ่มงาน');
     const end = optionalDate(v.end_date, 'วันสิ้นสุด');
     if (start && end && end < start) throw new Problem('วันสิ้นสุดต้องไม่ก่อนวันเริ่มงาน');
     const fields = [code, text(v.name, 'ชื่อ', 200), text(v.department, 'หน่วยงาน', 200, false), start, end, staffCode(text(v.staff_code, 'รหัสบุคลากร', MAX_STAFF_CODE, false)) || null];
+    const id = citizenId(text(citizen_id, 'เลขบัตรประชาชน', 40, false));
+    if (id && !isCitizenId(id)) throw new Problem('เลขบัตรประชาชนไม่ถูกต้อง ตรวจตัวเลขทั้ง 13 หลัก');
+    const change = Boolean(id) || remove_citizen === true;
+    const citizen = id ? [citizenHash(id), id.slice(-4)] : [null, null];
+    if (change) detail.citizen_last4 = citizen[1];
     await tx(async (db) => {
       if (v.id === undefined) {
-        await db.query('INSERT INTO employees (code, name, department, start_date, end_date, staff_code) VALUES ($1, $2, $3, $4, $5, $6)', fields);
+        await db.query('INSERT INTO employees (code, name, department, start_date, end_date, staff_code, citizen_hash, citizen_last4) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [...fields, ...citizen]);
         return;
       }
-      await signOutIfReassigned(db, 'e.id = $1', v.id, fields[5]);
+      await signOutIfReassigned(db, 'e.id = $1', v.id, { staff_code: fields[5], ...(change && { citizen_hash: citizen[0] }) });
       const { rowCount } = await db.query('UPDATE employees SET code = $1, name = $2, department = $3, start_date = $4, end_date = $5, staff_code = $6 WHERE id = $7', [...fields, v.id]);
       if (!rowCount) throw new Problem('ไม่พบพนักงานนี้');
+      if (change) await db.query('UPDATE employees SET citizen_hash = $1, citizen_last4 = $2 WHERE id = $3', [...citizen, v.id]);
       await db.query('UPDATE users SET username = $1 WHERE employee_id = $2', [code, v.id]);
     });
   });
@@ -156,7 +171,7 @@ const planFrom = async (form: FormData) => {
 
 /** Shows what an Excel file would change without saving anything. */
 export async function previewImport(form: FormData): Promise<Result<ImportRow[]>> {
-  return admin('employee.preview', null, () => planFrom(form), false);
+  return admin('employee.preview', null, async () => (await planFrom(form)).map(publicRow), false);
 }
 
 export async function importEmployees(form: FormData): Promise<Result<number>> {
@@ -170,7 +185,7 @@ export async function issuePassword(employeeId: number): Promise<Result<{ userna
     if (me.employee_id === employeeId) throw new Problem('เปลี่ยนรหัสผ่านของตัวเองที่เมนูเปลี่ยนรหัสผ่าน');
     const [employee] = await q<{ code: string; role: string | null }>('SELECT e.code, u.role FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.id = $1', [employeeId]);
     if (!employee) throw new Problem('ไม่พบพนักงานนี้');
-    if (ssoEnabled() && employee.role !== 'admin') throw new Problem('พนักงานเข้าด้วยบัญชีมหาวิทยาลัย ออกรหัสผ่านได้เฉพาะผู้ดูแล');
+    if (ssoEnabled() && employee.role !== 'admin') throw new Problem('พนักงานเข้าด้วยบัญชีมหาวิทยาลัยหรือ ThaID ออกรหัสผ่านได้เฉพาะผู้ดูแล');
     const password = temporaryPassword();
     const [user] = await q<{ id: number }>(
       `INSERT INTO users (username, password_hash, role, employee_id) VALUES ($1, $2, 'employee', $3)
