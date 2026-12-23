@@ -117,3 +117,23 @@ export function summarize(days: Day[]): Summary {
     offdayWork: days.filter((d) => !d.workday && came(d)).length,
   };
 }
+
+export type WorkHours = Pick<Rules, 'workStart' | 'workEnd'>;
+type Span = [from: number, to: number];
+/** Positions in percent along an axis from two hours before work starts to two hours after it ends. */
+export type DayBar = { start: number; end: number; present: Span | null; mark: number | null; gaps: Span[] };
+
+/** How a day looks against the working hours, or null when it has no times. `now` (minutes) ends a day still in progress. */
+export function dayBar(day: Day, hours: WorkHours, now?: number): DayBar | null {
+  const first = day.in ?? day.out;
+  if (!first) return null;
+  const start = toMinutes(hours.workStart);
+  const end = toMinutes(hours.workEnd);
+  const at = (m: number) => Math.min(100, Math.max(0, ((m - start + 120) / (end - start + 240)) * 100));
+  const from = toMinutes(first);
+  const to = day.status === 'working' && now !== undefined ? now : day.in && day.out ? toMinutes(day.out) : from;
+  const gaps: Span[] = [];
+  if (day.late > 0) gaps.push([at(start), at(Math.min(from, end))]);
+  if (day.early > 0 && day.out) gaps.push([at(Math.max(toMinutes(day.out), start)), at(end)]);
+  return { start: at(start), end: at(end), present: to > from ? [at(from), at(to)] : null, mark: to > from ? null : at(from), gaps };
+}

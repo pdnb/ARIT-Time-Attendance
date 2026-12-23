@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeDay, DEFAULT_RULES, isDate, monthRange, needsCheck, shiftMonth, summarize, thaiNow } from '../lib/rules.ts';
+import { computeDay, dayBar, DEFAULT_RULES, isDate, monthRange, needsCheck, shiftMonth, summarize, thaiNow } from '../lib/rules.ts';
 
 const later = { date: '2026-12-31', minutes: 0 };
 const day = (first?: string, last = first, extra = {}) =>
@@ -66,4 +66,33 @@ test('stepping months crosses the year', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
   assert.equal(shiftMonth('2026-05', -1), '2026-04');
+});
+
+// The default axis runs 06:30-18:30, 720 minutes.
+const at = (t: string) => ((Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) - 390) / 720) * 100;
+test('day bar: a full day has no gaps', () => {
+  assert.deepEqual(dayBar(day('08:10', '16:45'), DEFAULT_RULES), { start: at('08:30'), end: at('16:30'), present: [at('08:10'), at('16:45')], mark: null, gaps: [] });
+});
+test('day bar: gaps show late arrival and early leaving', () => {
+  const bar = dayBar(day('09:00', '16:00'), DEFAULT_RULES)!;
+  assert.deepEqual(bar.gaps, [[at('08:30'), at('09:00')], [at('16:00'), at('16:30')]]);
+});
+test('day bar: a single scan is a mark, not a span', () => {
+  const bar = dayBar(day('09:00'), DEFAULT_RULES)!;
+  assert.deepEqual([bar.present, bar.mark, bar.gaps], [null, at('09:00'), [[at('08:30'), at('09:00')]]]);
+  assert.equal(dayBar(day('16:40'), DEFAULT_RULES)!.mark, at('16:40'));
+});
+test('day bar: a day in progress runs to now, not to the last scan', () => {
+  const d = day('08:10', '12:00', { now: { date: '2026-12-22', minutes: 14 * 60 } });
+  assert.equal(d.status, 'working');
+  assert.deepEqual(dayBar(d, DEFAULT_RULES, 14 * 60)!.present, [at('08:10'), at('14:00')]);
+});
+test('day bar: work on a day off has no gaps, and no times means no bar', () => {
+  assert.deepEqual(dayBar(day('10:00', '12:00', { holiday: 'หยุด' }), DEFAULT_RULES)!.gaps, []);
+  assert.equal(dayBar(day(), DEFAULT_RULES), null);
+  assert.equal(dayBar(day(undefined, undefined, { adjustment: { in: null, out: null, note: 'ลา' } }), DEFAULT_RULES), null);
+});
+test('day bar: times outside the axis stop at its edges', () => {
+  assert.deepEqual(dayBar(day('05:00', '21:00'), DEFAULT_RULES)!.present, [0, 100]);
+  assert.deepEqual(dayBar(day('17:00', '21:00'), DEFAULT_RULES)!.gaps, [[at('08:30'), at('16:30')]]);
 });
