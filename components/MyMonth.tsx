@@ -9,12 +9,13 @@ import { DayBar, type Work } from './DayBar.tsx';
 import { DayLine, Note } from './DayLine.tsx';
 import { MonthNav } from './MonthNav.tsx';
 import { Stats, StatusTags } from './parts.tsx';
+import { PushToggle } from './PushToggle.tsx';
 
 /** When the scanners were last read. Carries no address or error text, because employees see it. */
 export type Freshness = { at: string | null; stale: boolean };
-type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work };
+type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work; pushKey: string | null };
 
-export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work }: Props) {
+export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work, pushKey }: Props) {
   const router = useRouter();
   const [loading, start] = useTransition();
   const [filter, setFilter] = useState<'all' | 'check'>('all');
@@ -45,6 +46,7 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
     <div className="my">
       <h1 className="sr-only">เวลาของฉัน</h1>
       {today && <TodayCard day={today} freshness={freshness} work={work} />}
+      {pushKey && <PushToggle publicKey={pushKey} />}
       <MonthNav month={month} first={firstMonth} last={thisMonth} onChange={go} />
       <div key={month} className={`month-view ${view.from}`}>
         <Stats

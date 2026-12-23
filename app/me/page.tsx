@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { MyMonth } from '../../components/MyMonth.tsx';
 import { Shell } from '../../components/Shell.tsx';
 import { getAttendance, getDevices, getEmployee, getRules } from '../../lib/attendance.ts';
+import { pushConfig } from '../../lib/notices.ts';
 import { monthParam } from '../../lib/params.ts';
 import { monthRange, thaiNow } from '../../lib/rules.ts';
 import { requireUser } from '../../lib/session.ts';
@@ -39,6 +40,7 @@ export default async function Page({ searchParams }: PageProps<'/me'>) {
         firstMonth={employee?.start_date?.slice(0, 7) ?? '2000-01'}
         freshness={freshness}
         work={{ workStart, workEnd, now: now.minutes }}
+        pushKey={pushConfig()?.publicKey ?? null}
       />
     </Shell>
   );

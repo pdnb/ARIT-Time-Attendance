@@ -70,11 +70,12 @@ export async function endSession(token: string | undefined) {
   if (token) await q('DELETE FROM sessions WHERE token_hash = $1', [digest(token)]);
 }
 
-/** Sets the password and signs the user out everywhere. */
+/** Sets the password, signs the user out everywhere and stops their notices. */
 export async function setPassword(userId: number, password: string, mustChange: boolean) {
   const hash = await hashPassword(password);
   await tx(async (db) => {
     await db.query('UPDATE users SET password_hash = $2, must_change = $3, failed_logins = 0, locked_until = NULL WHERE id = $1', [userId, hash, mustChange]);
     await db.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    await db.query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
   });
 }

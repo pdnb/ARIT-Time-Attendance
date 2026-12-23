@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { signOut } from '../app/actions.ts';
 import type { User } from '../lib/login.ts';
 import { Logo } from './Logo.tsx';
+import { forgetPush } from './PushToggle.tsx';
 
 type Item = { href: string; label: string; short: string; icon: ReactNode };
 const ADMIN: Item[] = [
@@ -29,7 +30,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         <Dropdown
           trigger={['click']}
           rootClassName="account-menu"
-          menu={{ items: [{ key: 'name', type: 'group', label: user.name }, ...(user.can_use_password ? [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }] : []), { key: 'out', label: 'ออกจากระบบ', onClick: () => void signOut() }] }}
+          menu={{ items: [{ key: 'name', type: 'group', label: user.name }, ...(user.can_use_password ? [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }] : []), { key: 'out', label: 'ออกจากระบบ', onClick: () => void forgetPush().catch(() => {}).finally(() => signOut()) }] }}
         >
           <Button type="text" className="account" aria-label="บัญชีของฉัน"><UserOutlined className="who-icon" /><span className="who">{user.name}</span> <DownOutlined /></Button>
         </Dropdown>

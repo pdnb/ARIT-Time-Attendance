@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mock-device.js';
 import { getAttendance } from '../lib/attendance.ts';
-import { pool, q } from '../lib/db.ts';
-import { applyImport, planImport } from '../lib/employeeImport.ts';
+import { pool, q, tx } from '../lib/db.ts';
+import { applyImport, planImport, signOutIfReassigned } from '../lib/employeeImport.ts';
 import { login, setPassword, ssoLogin, userOf } from '../lib/login.ts';
+import { hasPushSubscription, removePushSubscription, savePushSubscription, sendNotices, type Send } from '../lib/notices.ts';
 import { prepareDatabase } from '../lib/setup.ts';
 import { mockEnv } from './mock-sso.ts';
 import { dueDevices, needsFullRead, syncDevice, type Device } from '../worker/sync.ts';
@@ -175,4 +176,107 @@ test('import fills in staff codes, refuses ones in use and signs out on change',
   await applyImport(await planImport([{ ...row, row: 2, code: '901', staff_code: 'S-9' }]));
   assert.equal(await userOf(token), null);
   assert.deepEqual(await q("SELECT code, staff_code FROM employees WHERE code IN ('901', '902') ORDER BY code"), [{ code: '901', staff_code: 'S-9' }, { code: '902', staff_code: 'S-2' }]);
+});
+
+const wall = (s: string) => new Date(`${s}+07:00`);
+const sub = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) });
+let nextCode = 500;
+/** An employee with an account that turned notices on at `since`. */
+async function subscriber(since = '2026-12-14T00:00') {
+  const code = String(++nextCode);
+  const [e] = await q<{ id: number }>('INSERT INTO employees (code, name) VALUES ($1, $1) RETURNING id', [code]);
+  const [u] = await q<{ id: number }>("INSERT INTO users (username, role, employee_id, must_change) VALUES ($1, 'employee', $2, false) RETURNING id", [code, e.id]);
+  await savePushSubscription(u.id, sub(code));
+  await q('UPDATE push_subscriptions SET created_at = $2 WHERE user_id = $1', [u.id, wall(since)]);
+  return { code, employeeId: e.id, userId: u.id };
+}
+const scan = async (code: string, at: string) =>
+  q("INSERT INTO scans (device_id, employee_code, scanned_at, raw) VALUES ((SELECT min(id) FROM devices), $1, $2, '')", [code, at]);
+function outbox(fail?: number) {
+  const messages: { to: string; body: string }[] = [];
+  const send: Send = async (to, message) => {
+    if (fail) throw Object.assign(new Error('push failed'), { statusCode: fail });
+    messages.push({ to: to.endpoint.split('/').pop()!, body: message.body });
+  };
+  return { messages, send };
+}
+const readAt = (at: string) => q('UPDATE devices SET enabled = true, last_ok_at = $1', [wall(at)]);
+const fresh = () => q('TRUNCATE push_subscriptions, notices');
+
+test('a scan is announced once, to its own person', async () => {
+  await fresh();
+  const me = await subscriber();
+  await subscriber();
+  await scan(me.code, '2026-12-22T08:24');
+  await readAt('2026-12-21T00:00'); // too old for the missing-day check, which is tested separately
+  const box = outbox();
+  await sendNotices(wall('2026-12-22T08:29'), box.send);
+  await sendNotices(wall('2026-12-22T08:30'), box.send);
+  assert.deepEqual(box.messages, [{ to: me.code, body: 'บันทึกการสแกน 08:24 น.' }]);
+});
+
+test('missing days wait for 09:00 and for every scanner, then arrive as one message', async () => {
+  await fresh();
+  const me = await subscriber('2026-12-17T12:00');
+  await scan(me.code, '2026-12-18T08:20'); // Friday: in only. Thursday 17 and Monday 21 have nothing.
+  const box = outbox();
+  await readAt('2026-12-21T23:00');
+  await sendNotices(wall('2026-12-22T09:30'), box.send);
+  await readAt('2026-12-22T07:00');
+  await sendNotices(wall('2026-12-22T08:59'), box.send);
+  assert.deepEqual(box.messages, []);
+  await sendNotices(wall('2026-12-22T09:00'), box.send);
+  await sendNotices(wall('2026-12-22T09:01'), box.send);
+  assert.deepEqual(box.messages, [{ to: me.code, body: 'มี 3 วันที่ต้องตรวจสอบ' }]);
+});
+
+test('closed accounts get nothing, and dead addresses are forgotten', async () => {
+  await fresh();
+  await readAt('2026-12-21T00:00');
+  const closed = await subscriber();
+  await q('UPDATE users SET active = false WHERE id = $1', [closed.userId]);
+  await scan(closed.code, '2026-12-22T10:00');
+  const box = outbox();
+  await sendNotices(wall('2026-12-22T10:01'), box.send);
+  assert.deepEqual(box.messages, []);
+
+  const gone = await subscriber();
+  await scan(gone.code, '2026-12-22T11:00');
+  await sendNotices(wall('2026-12-22T11:01'), outbox(500).send);
+  assert.equal((await q('SELECT FROM push_subscriptions WHERE user_id = $1', [gone.userId])).length, 1);
+  await scan(gone.code, '2026-12-22T11:30');
+  await sendNotices(wall('2026-12-22T11:31'), outbox(410).send);
+  assert.equal((await q('SELECT FROM push_subscriptions WHERE user_id = $1', [gone.userId])).length, 0);
+});
+
+test('a browser belongs to whoever turned it on last, and a password reset forgets it', async () => {
+  await fresh();
+  const first = await subscriber();
+  const second = await subscriber();
+  await savePushSubscription(second.userId, sub(first.code));
+  assert.equal(await hasPushSubscription(first.userId, sub(first.code).endpoint), false);
+  assert.equal(await hasPushSubscription(second.userId, sub(first.code).endpoint), true);
+  await removePushSubscription(first.userId, sub(first.code).endpoint); // not theirs any more
+  assert.equal(await hasPushSubscription(second.userId, sub(first.code).endpoint), true);
+  await setPassword(second.userId, 'another-password', false);
+  assert.equal(await hasPushSubscription(second.userId, sub(first.code).endpoint), false);
+  await assert.rejects(savePushSubscription(second.userId, { ...sub('x'), endpoint: 'https://10.0.0.1/x' }));
+});
+
+test('an account keeps only its newest ten browsers', async () => {
+  await fresh();
+  const me = await subscriber();
+  for (let i = 0; i < 12; i++) await savePushSubscription(me.userId, sub(`browser${i}`));
+  assert.equal((await q('SELECT FROM push_subscriptions WHERE user_id = $1', [me.userId])).length, 10);
+  assert.equal(await hasPushSubscription(me.userId, sub('browser11').endpoint), true);
+});
+
+test('a replaced staff code also stops the old holder’s notices', async () => {
+  await fresh();
+  const me = await subscriber();
+  await q('UPDATE employees SET staff_code = $2 WHERE id = $1', [me.employeeId, `S${me.code}`]);
+  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, `S${me.code}`));
+  assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), true);
+  await tx((db) => signOutIfReassigned(db, 'e.id = $1', me.employeeId, 'someone-else'));
+  assert.equal(await hasPushSubscription(me.userId, sub(me.code).endpoint), false);
 });
