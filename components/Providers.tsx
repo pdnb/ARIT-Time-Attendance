@@ -12,7 +12,7 @@ dayjs.locale('th');
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <ConfigProvider locale={th} theme={{ token: { colorPrimary: '#0b6e8f', borderRadius: 8, fontFamily: "'Anuphan Variable', 'Leelawadee UI', sans-serif", fontSize: 15 } }}>
+    <ConfigProvider locale={th}>
       <App>{children}</App>
     </ConfigProvider>
   );
