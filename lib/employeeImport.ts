@@ -161,9 +161,10 @@ export async function planImport(rows: FileRow[]): Promise<ImportRow[]> {
   });
 }
 
-/** Someone else may hold the old university account, so a replaced staff code ends that employee's sessions. */
+/** Someone else may hold the old university account, so a replaced staff code ends that employee's sessions and notices. */
 export async function signOutIfReassigned(db: PoolClient, where: 'e.id = $1' | 'e.code = $1', key: number | string, next: string | null) {
   await db.query(`DELETE FROM sessions s USING users u JOIN employees e ON e.id = u.employee_id WHERE s.user_id = u.id AND ${where} AND e.staff_code IS NOT NULL AND e.staff_code IS DISTINCT FROM $2`, [key, next]);
+  await db.query(`DELETE FROM push_subscriptions p USING users u JOIN employees e ON e.id = u.employee_id WHERE p.user_id = u.id AND ${where} AND e.staff_code IS NOT NULL AND e.staff_code IS DISTINCT FROM $2`, [key, next]);
 }
 
 /** Saves the new and changed rows together, or none of them. */

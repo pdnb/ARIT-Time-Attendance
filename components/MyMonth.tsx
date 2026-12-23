@@ -9,12 +9,13 @@ import { DayBar, type Work } from './DayBar.tsx';
 import { DayLine, Note } from './DayLine.tsx';
 import { MonthNav } from './MonthNav.tsx';
 import { Stats, StatusTags } from './parts.tsx';
+import { PushToggle } from './PushToggle.tsx';
 
 /** When the scanners were last read. Carries no address or error text, because employees see it. */
 export type Freshness = { at: string | null; stale: boolean };
-type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work };
+type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work; pushKey: string | null };
 
-export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work }: Props) {
+export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work, pushKey }: Props) {
   const router = useRouter();
   const [loading, start] = useTransition();
   const [filter, setFilter] = useState<'all' | 'check'>('all');
@@ -45,6 +46,7 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
     <div className="my">
       <h1 className="sr-only">เวลาของฉัน</h1>
       {today && <TodayCard day={today} freshness={freshness} work={work} />}
+      {pushKey && <PushToggle publicKey={pushKey} />}
       <MonthNav month={month} first={firstMonth} last={thisMonth} onChange={go} />
       <div key={month} className={`month-view ${view.from}`}>
         <Stats
@@ -56,7 +58,6 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
         />
         {extra.length > 0 && <ul className="extra">{extra.map((t) => <li key={t}>{t}</li>)}</ul>}
         <Segmented block value={filter} onChange={setFilter} options={[{ value: 'all', label: 'ทั้งหมด' }, { value: 'check', label: 'ต้องตรวจสอบ' }]} />
-        {check.length > 0 && <p className="extra">ถ้าเวลาไม่ถูกต้อง ติดต่อผู้ดูแลระบบ</p>}
         {shown.length > 0 ? (
           <ul key={filter} className={`rows ${loading ? 'loading' : ''}`} aria-busy={loading}>{shown.map((d, i) => <li key={d.date} style={{ animationDelay: `${Math.min(i, 8) * 25}ms` }}><DayLine day={d} work={work} /></li>)}</ul>
         ) : (

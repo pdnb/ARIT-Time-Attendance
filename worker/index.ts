@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pool } from '../lib/db.ts';
+import { pushConfig, pushSender, sendNotices } from '../lib/notices.ts';
 import { dueDevices, syncDevice, type Device } from './sync.ts';
 
 const POLL_MS = 5000;
+const NOTICE_EVERY_MS = 60_000;
 const LOCK_ID = 681_5005;
 const log = (...args: unknown[]) => console.log(new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }), ...args);
 
@@ -28,19 +30,34 @@ async function run(device: Device) {
   else log(`${device.name}: ${result.added} new (${result.full ? 'full read' : 'recent only'}, ${result.read} read)`);
 }
 
-log('Worker started.');
+const push = pushConfig();
+const send = push && pushSender(push);
+let noticing: Promise<unknown> | undefined;
+let noticedAt = 0;
+// Runs beside the scanner reads: a slow push service must not delay them.
+function notice() {
+  if (!send || noticing || Date.now() - noticedAt < NOTICE_EVERY_MS) return;
+  noticedAt = Date.now();
+  noticing = sendNotices(new Date(), send)
+    .then((errors) => errors.forEach((e) => log('Notice:', e)))
+    .catch((e) => log('Notice:', (e as Error).message))
+    .finally(() => (noticing = undefined));
+}
+
+log(`Worker started. Notices are ${push ? 'on' : 'off'}.`);
 while (!stopping) {
   try {
     for (const device of await dueDevices()) {
       if (running.has(device.id)) continue;
       running.set(device.id, run(device).catch((e) => log(`${device.name}:`, e.message)).finally(() => running.delete(device.id)));
     }
+    notice();
   } catch (e) {
     log('Database error:', (e as Error).message);
   }
   await sleep(POLL_MS);
 }
 log('Stopping after current reads finish...');
-await Promise.all(running.values());
+await Promise.all([...running.values(), noticing]);
 lock.release();
 await pool().end();

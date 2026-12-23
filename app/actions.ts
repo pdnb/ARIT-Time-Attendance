@@ -8,6 +8,7 @@ import { applyImport, signOutIfReassigned, MAX_IMPORT_BYTES, planImport, readEmp
 import { createSession, endSession, login, setPassword, type User } from '../lib/login.ts';
 import { ssoEnabled } from '../lib/oauth.ts';
 import { hashPassword, temporaryPassword } from '../lib/passwords.ts';
+import { hasPushSubscription, pushConfig, pushSender, removePushSubscription, savePushSubscription, type Subscription } from '../lib/notices.ts';
 import { Problem } from '../lib/problem.ts';
 import { isDate, toMinutes, type Rules } from '../lib/rules.ts';
 import { MAX_STAFF_CODE, staffCode } from '../lib/staffCode.ts';
@@ -83,6 +84,46 @@ export async function changePassword(values: { current: string; next: string }):
   redirect('/');
 }
 
+/** Notices are only for the signed-in person's own times, so the account always comes from the session. */
+async function employee(): Promise<User | null> {
+  const me = await currentUser();
+  return me && me.employee_id && !me.must_change ? me : null;
+}
+const DENIED = { ok: false, error: 'ไม่มีสิทธิ์ กรุณาเข้าสู่ระบบใหม่' } as const;
+
+/** Returns whether the test message went out. */
+export async function subscribePush(sub: Subscription): Promise<Result<boolean>> {
+  const me = await employee();
+  const config = pushConfig();
+  if (!me || !config) return DENIED;
+  try {
+    await savePushSubscription(me.id, sub);
+  } catch (e) {
+    console.error('push.subscribe', e);
+    return { ok: false, error: 'เปิดการแจ้งเตือนไม่สำเร็จ' };
+  }
+  try {
+    await pushSender(config)(sub, { title: 'SRU TimeView', body: 'เปิดการแจ้งเตือนบนเครื่องนี้แล้ว' }, 300);
+    return { ok: true, data: true };
+  } catch (e) {
+    console.error('push.test', e);
+    return { ok: true, data: false };
+  }
+}
+
+export async function unsubscribePush(endpoint: string): Promise<Result> {
+  const me = await employee();
+  if (!me) return DENIED;
+  await removePushSubscription(me.id, String(endpoint));
+  return { ok: true, data: undefined };
+}
+
+export async function pushState(endpoint: string): Promise<Result<boolean>> {
+  const me = await employee();
+  if (!me) return DENIED;
+  return { ok: true, data: await hasPushSubscription(me.id, String(endpoint)) };
+}
+
 export type EmployeeInput = { id?: number; code: string; staff_code?: string | null; name: string; department?: string; start_date?: string | null; end_date?: string | null };
 
 export async function saveEmployee(v: EmployeeInput): Promise<Result> {
@@ -152,6 +193,7 @@ export async function updateAccount(employeeId: number, change: { role?: 'admin'
     );
     if (!user) throw new Problem('พนักงานคนนี้ยังไม่มีบัญชี');
     await q('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+    await q('DELETE FROM push_subscriptions WHERE user_id = $1', [user.id]);
   });
 }
 

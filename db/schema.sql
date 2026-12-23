@@ -79,3 +79,21 @@ CREATE TABLE IF NOT EXISTS audit (
   action text NOT NULL,
   detail jsonb NOT NULL
 );
+
+-- One row per browser that turned notices on.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint text PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- What has already been announced, so nothing is sent twice.
+CREATE TABLE IF NOT EXISTS notices (
+  employee_id integer NOT NULL REFERENCES employees(id),
+  kind text NOT NULL CHECK (kind IN ('scan', 'check')),
+  key text NOT NULL, -- 'YYYY-MM-DD HH:mm' of a visit, or the date that needs checking
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (employee_id, kind, key)
+);
