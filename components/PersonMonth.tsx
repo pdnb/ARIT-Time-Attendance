@@ -11,7 +11,7 @@ import { DateField, TimeField } from './fields.tsx';
 import { PageHead, Stats, StatusTags } from './parts.tsx';
 import { useAction } from './useAction.ts';
 
-export function PersonMonth({ employee, days, month, thisMonth, editable = false }: { employee: Employee; days: Day[]; month: string; thisMonth: string; editable?: boolean }) {
+export function PersonMonth({ employee, days, month, thisMonth }: { employee: Employee; days: Day[]; month: string; thisMonth: string }) {
   const router = useRouter();
   const path = usePathname();
   const { run, pending } = useAction();
@@ -48,9 +48,7 @@ export function PersonMonth({ employee, days, month, thisMonth, editable = false
           { title: 'ออก', dataIndex: 'out', width: 80, className: 'num', render: (v) => v ?? '-' },
           { title: 'สถานะ', key: 'status', render: (_, d) => <StatusTags day={d} /> },
           { title: 'หมายเหตุ', key: 'note', render: (_, d) => <>{d.note}{d.adjusted && <span className="muted"> (ผู้ดูแลแก้เวลา)</span>}</> },
-          ...(editable
-            ? [{ title: '', key: 'edit', width: 80, render: (_: unknown, d: Day) => d.status !== 'future' && <Button size="small" onClick={() => setEditing(d)}>แก้ไข</Button> }]
-            : []),
+          { title: '', key: 'edit', width: 80, render: (_, d) => d.status !== 'future' && <Button size="small" onClick={() => setEditing(d)}>แก้ไข</Button> },
         ]}
       />
       <Modal

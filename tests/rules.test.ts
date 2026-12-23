@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeDay, DEFAULT_RULES, isDate, monthRange, summarize, thaiNow } from '../lib/rules.ts';
+import { computeDay, DEFAULT_RULES, isDate, monthRange, needsCheck, shiftMonth, summarize, thaiNow } from '../lib/rules.ts';
 
 const later = { date: '2026-12-31', minutes: 0 };
 const day = (first?: string, last = first, extra = {}) =>
@@ -53,4 +53,17 @@ test('Thai date helpers', () => {
   assert.deepEqual(thaiNow(new Date('2026-12-22T17:30:00Z')), { date: '2026-12-23', minutes: 30 });
   assert.deepEqual(monthRange('2028-02'), ['2028-02-01', '2028-02-29']);
   assert.equal(isDate('2026-02-30'), false);
+});
+test('only past days with missing times need checking, never today', () => {
+  const [absent, incomplete] = [day(), day('08:00')];
+  assert.equal(needsCheck(absent, '2026-12-23'), true);
+  assert.equal(needsCheck(incomplete, '2026-12-23'), true);
+  assert.equal(needsCheck(incomplete, '2026-12-22'), false);
+  assert.equal(needsCheck(day('08:40', '16:30'), '2026-12-23'), false);
+  assert.equal(needsCheck(day(undefined, undefined, { adjustment: { in: null, out: null, note: 'ลา' } }), '2026-12-23'), false);
+});
+test('stepping months crosses the year', () => {
+  assert.equal(shiftMonth('2026-12', 1), '2027-01');
+  assert.equal(shiftMonth('2026-01', -1), '2025-12');
+  assert.equal(shiftMonth('2026-05', -1), '2026-04');
 });

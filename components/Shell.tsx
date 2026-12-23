@@ -1,6 +1,6 @@
 'use client';
 
-import { DownOutlined } from '@ant-design/icons';
+import { DownOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Menu } from 'antd';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -17,12 +17,13 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
     <>
       <header className="topbar">
         <Link href="/" className="brand">ลงเวลา ARIT</Link>
-        <Menu mode="horizontal" selectedKeys={links.map(([href]) => href).filter((href) => path.startsWith(href))} items={links.map(([href, label]) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />
+        {links.length > 1 && <Menu mode="horizontal" selectedKeys={links.map(([href]) => href).filter((href) => path.startsWith(href))} items={links.map(([href, label]) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />}
         <Dropdown
           trigger={['click']}
-          menu={{ items: [...(user.can_use_password ? [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }] : []), { key: 'out', label: 'ออกจากระบบ', onClick: () => void signOut() }] }}
+          rootClassName="account-menu"
+          menu={{ items: [{ key: 'name', type: 'group', label: user.name }, ...(user.can_use_password ? [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }] : []), { key: 'out', label: 'ออกจากระบบ', onClick: () => void signOut() }] }}
         >
-          <Button type="text" aria-label="บัญชีของฉัน"><span className="who">{user.name}</span> <DownOutlined /></Button>
+          <Button type="text" className="account" aria-label="บัญชีของฉัน"><UserOutlined className="who-icon" /><span className="who">{user.name}</span> <DownOutlined /></Button>
         </Dropdown>
       </header>
       <main className="content">{children}</main>
