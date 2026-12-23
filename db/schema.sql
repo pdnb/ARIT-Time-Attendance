@@ -65,6 +65,7 @@ CREATE INDEX IF NOT EXISTS scans_employee ON scans (employee_code, scanned_at);
 
 CREATE TABLE IF NOT EXISTS holidays (date date PRIMARY KEY, name text NOT NULL);
 
+-- Times can no longer be edited. Reports still read this, so any older entries keep counting.
 CREATE TABLE IF NOT EXISTS adjustments (
   employee_id integer NOT NULL REFERENCES employees(id),
   work_date date NOT NULL,

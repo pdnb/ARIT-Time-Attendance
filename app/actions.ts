@@ -212,25 +212,6 @@ export async function updateAccount(employeeId: number, change: { role?: 'admin'
   });
 }
 
-export async function saveAdjustment(v: { employeeId: number; date: string; in?: string | null; out?: string | null; note: string }): Promise<Result> {
-  return admin('adjustment.save', v, async (me) => {
-    const timeIn = v.in ? time(v.in, 'เวลาเข้า') : null;
-    const timeOut = v.out ? time(v.out, 'เวลาออก') : null;
-    if (timeIn && timeOut && toMinutes(timeOut) <= toMinutes(timeIn)) throw new Problem('เวลาออกต้องหลังเวลาเข้า');
-    await q(
-      `INSERT INTO adjustments (employee_id, work_date, time_in, time_out, note, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (employee_id, work_date) DO UPDATE SET time_in = $3, time_out = $4, note = $5, updated_by = $6, updated_at = now()`,
-      [v.employeeId, date(v.date, 'วันที่'), timeIn, timeOut, text(v.note, 'หมายเหตุ', 500), me.id],
-    );
-  });
-}
-
-export async function deleteAdjustment(employeeId: number, day: string): Promise<Result> {
-  return admin('adjustment.delete', { employeeId, day }, async () => {
-    await q('DELETE FROM adjustments WHERE employee_id = $1 AND work_date = $2', [employeeId, date(day, 'วันที่')]);
-  });
-}
-
 export async function saveRules(v: Rules): Promise<Result> {
   return admin('rules.save', v, async () => {
     const rules: Rules = {
