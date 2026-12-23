@@ -61,7 +61,7 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
           >
             <p className="ant-upload-drag-icon"><InboxOutlined /></p>
             <p className="ant-upload-text">{pending ? 'กำลังอ่านไฟล์' : 'เลือกไฟล์ .xlsx หรือลากมาวาง'}</p>
-            <p className="ant-upload-hint">ต้องมีคอลัมน์ รหัส และ ชื่อ จะมีหน่วยงาน วันเริ่มงาน วันสิ้นสุดด้วยก็ได้</p>
+            <p className="ant-upload-hint">ต้องมีคอลัมน์ รหัส และ ชื่อ จะมีรหัสบุคลากร หน่วยงาน วันเริ่มงาน วันสิ้นสุดด้วยก็ได้</p>
           </Upload.Dragger>
           <p style={{ margin: '16px 0 8px' }}>ยังไม่มีไฟล์ ใช้ไฟล์ต้นแบบที่ใส่รหัสจากเครื่องสแกนไว้ให้แล้ว</p>
           <Button icon={<DownloadOutlined />} href="/employees/template">ดาวน์โหลดไฟล์ต้นแบบ</Button>
@@ -76,11 +76,12 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
             size="small"
             dataSource={picked.rows}
             pagination={false}
-            scroll={{ x: 760, y: 380 }}
+            scroll={{ x: 880, y: 380 }}
             columns={[
               { title: 'แถว', dataIndex: 'row', width: 60, className: 'num' },
               { title: 'รหัส', dataIndex: 'code', width: 80, className: 'num' },
               { title: 'ชื่อ', dataIndex: 'name', render: (v, r) => <>{v || '-'}{r.oldName && <div className="muted">เดิม: {r.oldName}</div>}</> },
+              { title: 'รหัสบุคลากร', dataIndex: 'staff_code', width: 120, className: 'num', render: (v) => v || '-' },
               { title: 'หน่วยงาน', dataIndex: 'department', render: (v) => v || '-' },
               { title: 'เริ่มงาน', dataIndex: 'start_date', width: 130, render: (v) => (v ? shortDate(v) : '-') },
               { title: 'สิ้นสุด', dataIndex: 'end_date', width: 130, render: (v) => (v ? shortDate(v) : '-') },

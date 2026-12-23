@@ -1,15 +1,19 @@
 import ExcelJS from 'exceljs';
+import type { PoolClient } from 'pg';
 import { q, tx } from './db.ts';
 import { Problem } from './problem.ts';
 import { isDate } from './rules.ts';
+import { arabic, MAX_STAFF_CODE, staffCode } from './staffCode.ts';
 
 export const MAX_IMPORT_BYTES = 900_000; // Server actions accept 1 MB in total.
 const MAX_ROWS = 5000;
 
-type Column = 'code' | 'prefix' | 'name' | 'surname' | 'department' | 'start_date' | 'end_date';
+type Column = 'code' | 'staff_code' | 'prefix' | 'name' | 'surname' | 'department' | 'start_date' | 'end_date';
 /** Accepted headings, best match first. */
 const HEADINGS: Record<Column, string[]> = {
-  code: ['รหัสในเครื่องสแกน', 'รหัสเครื่องสแกน', 'รหัสสแกน', 'รหัสพนักงาน', 'รหัสบุคลากร', 'รหัส', 'employeecode', 'employeeid', 'code', 'id'],
+  code: ['รหัสในเครื่องสแกน', 'รหัสเครื่องสแกน', 'รหัสสแกน', 'รหัสพนักงาน', 'รหัส', 'employeecode', 'employeeid', 'code', 'id'],
+  // The university's ID, which differs from the scanner's, so it is never read as `code`.
+  staff_code: ['รหัสบุคลากร', 'staffcode', 'staffid'],
   prefix: ['คำนำหน้า', 'คำนำหน้าชื่อ', 'คำนำหน้านาม', 'prefix', 'title'],
   name: ['ชื่อ-นามสกุล', 'ชื่อ-สกุล', 'ชื่อนามสกุล', 'ชื่อสกุล', 'ชื่อและนามสกุล', 'ชื่อพนักงาน', 'ชื่อ', 'fullname', 'name', 'firstname'],
   surname: ['นามสกุล', 'สกุล', 'surname', 'lastname'],
@@ -18,9 +22,10 @@ const HEADINGS: Record<Column, string[]> = {
   end_date: ['วันสิ้นสุด', 'วันที่สิ้นสุด', 'วันลาออก', 'วันที่ลาออก', 'enddate'],
 };
 
-export type FileRow = { row: number; code: string; name: string; department: string; start_date: string | null; end_date: string | null; error?: string };
+export type FileRow = { row: number; code: string; staff_code: string; name: string; department: string; start_date: string | null; end_date: string | null; error?: string };
 type Fields = { name: string; department: string; start_date: string | null; end_date: string | null };
 export type ImportRow = Fields & {
+  staff_code: string | null;
   row: number;
   code: string;
   status: 'new' | 'update' | 'same' | 'blank' | 'error';
@@ -39,7 +44,6 @@ function plain(v: ExcelJS.CellValue): string | Date {
   if ('result' in v) return plain(v.result as ExcelJS.CellValue);
   return ''; // an Excel error, or a formula without a saved result
 }
-const arabic = (s: string) => s.replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
 const clean = (v: string | Date) => (v instanceof Date ? v.toISOString().slice(0, 10) : v.normalize('NFC').replace(/[\s\u200b\ufeff]+/g, ' ').trim());
 const heading = (v: string | Date) => clean(v).toLowerCase().replace(/[\s_.*:]/g, '').replace(/[–—]/g, '-').replace(/\(.*\)$/, '');
 
@@ -65,7 +69,7 @@ function findColumns(sheet: ExcelJS.Worksheet) {
     const at = (c: Column) => HEADINGS[c].map((h) => found.get(h)).find((i) => i !== undefined);
     const code = at('code');
     const name = at('name');
-    if (code && name) return { header: r, code, name, prefix: at('prefix'), surname: at('surname'), department: at('department'), start_date: at('start_date'), end_date: at('end_date') };
+    if (code && name) return { header: r, code, name, staff_code: at('staff_code'), prefix: at('prefix'), surname: at('surname'), department: at('department'), start_date: at('start_date'), end_date: at('end_date') };
   }
   return null;
 }
@@ -95,6 +99,7 @@ export async function readEmployeeFile(data: ArrayBuffer): Promise<FileRow[]> {
       const typed = arabic(get(col.code)).replace(/ /g, '');
       const first = get(col.name);
       const name = first ? [get(col.prefix) + first, get(col.surname)].filter(Boolean).join(' ') : '';
+      const staff_code = staffCode(get(col.staff_code));
       const department = get(col.department);
       if (!typed && !name) return;
       // Scanners drop leading zeros, so 0011 in a file is 11 there.
@@ -102,18 +107,21 @@ export async function readEmployeeFile(data: ArrayBuffer): Promise<FileRow[]> {
       if (!code) errors.push('ไม่มีรหัส');
       else if (!/^\d{1,16}$/.test(code)) errors.push('รหัสต้องเป็นตัวเลขไม่เกิน 16 หลัก');
       if (name.length > 200) errors.push('ชื่อยาวเกิน 200 ตัวอักษร');
+      if (staff_code.length > MAX_STAFF_CODE) errors.push(`รหัสบุคลากรยาวเกิน ${MAX_STAFF_CODE} ตัวอักษร`);
       if (department.length > 200) errors.push('หน่วยงานยาวเกิน 200 ตัวอักษร');
       const start_date = day(col.start_date, 'วันเริ่มงาน');
       const end_date = day(col.end_date, 'วันสิ้นสุด');
-      rows.push({ row, code, name, department, start_date, end_date, ...(errors.length && { error: errors.join(' · ') }) });
+      rows.push({ row, code, staff_code, name, department, start_date, end_date, ...(errors.length && { error: errors.join(' · ') }) });
     });
     if (!rows.length) throw new Problem('ไม่มีรายชื่อในไฟล์');
     if (rows.length > MAX_ROWS) throw new Problem(`นำเข้าได้ครั้งละไม่เกิน ${MAX_ROWS} แถว`);
-    const uses = new Map<string, number[]>();
-    for (const r of rows) if (r.code) uses.set(r.code, [...(uses.get(r.code) ?? []), r.row]);
-    for (const r of rows) {
-      const same = uses.get(r.code) ?? [];
-      if (same.length > 1) r.error = [r.error, `รหัสซ้ำในแถว ${same.filter((n) => n !== r.row).slice(0, 5).join(', ')}`].filter(Boolean).join(' · ');
+    for (const [key, label] of [['code', 'รหัส'], ['staff_code', 'รหัสบุคลากร']] as const) {
+      const uses = new Map<string, number[]>();
+      for (const r of rows) if (r[key]) uses.set(r[key], [...(uses.get(r[key]) ?? []), r.row]);
+      for (const r of rows) {
+        const same = uses.get(r[key]) ?? [];
+        if (same.length > 1) r.error = [r.error, `${label}ซ้ำในแถว ${same.filter((n) => n !== r.row).slice(0, 5).join(', ')}`].filter(Boolean).join(' · ');
+      }
     }
     return rows;
   }
@@ -123,16 +131,18 @@ export async function readEmployeeFile(data: ArrayBuffer): Promise<FileRow[]> {
 /** Compares the file with the system. Empty cells keep what is already there; people missing from the file are left alone. */
 export async function planImport(rows: FileRow[]): Promise<ImportRow[]> {
   const [people, scans] = await Promise.all([
-    q<Fields & { code: string }>('SELECT code, name, department, start_date, end_date FROM employees'),
+    q<Fields & { code: string; staff_code: string | null }>('SELECT code, staff_code, name, department, start_date, end_date FROM employees'),
     q<{ code: string; first: string }>('SELECT employee_code AS code, min(scanned_at)::date AS first FROM scans GROUP BY 1'),
   ]);
   const existing = new Map(people.map((p) => [p.code, p]));
+  const owner = new Map(people.filter((p) => p.staff_code).map((p) => [p.staff_code, p]));
   const firstScan = new Map(scans.map((s) => [s.code, s.first]));
   return rows.map(({ error, ...r }) => {
     const old = existing.get(r.code);
     const next = {
       row: r.row,
       code: r.code,
+      staff_code: r.staff_code || old?.staff_code || null,
       name: r.name || old?.name || '',
       department: r.department || old?.department || '',
       // Same default as naming an unknown code by hand.
@@ -142,23 +152,32 @@ export async function planImport(rows: FileRow[]): Promise<ImportRow[]> {
     };
     if (error) return { ...next, status: 'error', error };
     if (!next.name) return { ...next, status: 'blank' };
+    const holder = owner.get(next.staff_code);
+    if (holder && holder.code !== r.code) return { ...next, status: 'error', error: `รหัสบุคลากรนี้เป็นของ ${holder.name} (${holder.code}) แล้ว` };
     if (next.start_date && next.end_date && next.end_date < next.start_date) return { ...next, status: 'error', error: 'วันสิ้นสุดก่อนวันเริ่มงาน' };
     if (!old) return { ...next, status: 'new' };
-    const changed = (['name', 'department', 'start_date', 'end_date'] as const).some((k) => next[k] !== old[k]);
+    const changed = (['staff_code', 'name', 'department', 'start_date', 'end_date'] as const).some((k) => next[k] !== old[k]);
     return { ...next, status: changed ? 'update' : 'same', ...(old.name !== next.name && { oldName: old.name }) };
   });
+}
+
+/** Someone else may hold the old university account, so a replaced staff code ends that employee's sessions. */
+export async function signOutIfReassigned(db: PoolClient, where: 'e.id = $1' | 'e.code = $1', key: number | string, next: string | null) {
+  await db.query(`DELETE FROM sessions s USING users u JOIN employees e ON e.id = u.employee_id WHERE s.user_id = u.id AND ${where} AND e.staff_code IS NOT NULL AND e.staff_code IS DISTINCT FROM $2`, [key, next]);
 }
 
 /** Saves the new and changed rows together, or none of them. */
 export async function applyImport(plan: ImportRow[]) {
   const rows = plan.filter((r) => r.status === 'new' || r.status === 'update');
   await tx(async (db) => {
-    for (const r of rows)
+    for (const r of rows) {
+      await signOutIfReassigned(db, 'e.code = $1', r.code, r.staff_code);
       await db.query(
-        `INSERT INTO employees (code, name, department, start_date, end_date) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (code) DO UPDATE SET name = $2, department = $3, start_date = $4, end_date = $5`,
-        [r.code, r.name, r.department, r.start_date, r.end_date],
+        `INSERT INTO employees (code, name, department, start_date, end_date, staff_code) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (code) DO UPDATE SET name = $2, department = $3, start_date = $4, end_date = $5, staff_code = $6`,
+        [r.code, r.name, r.department, r.start_date, r.end_date, r.staff_code],
       );
+    }
   });
   return rows;
 }

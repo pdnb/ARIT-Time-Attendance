@@ -20,7 +20,7 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         <Menu mode="horizontal" selectedKeys={links.map(([href]) => href).filter((href) => path.startsWith(href))} items={links.map(([href, label]) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />
         <Dropdown
           trigger={['click']}
-          menu={{ items: [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }, { key: 'out', label: 'ออกจากระบบ', onClick: () => void signOut() }] }}
+          menu={{ items: [...(user.can_use_password ? [{ key: 'password', label: <Link href="/password">เปลี่ยนรหัสผ่าน</Link> }] : []), { key: 'out', label: 'ออกจากระบบ', onClick: () => void signOut() }] }}
         >
           <Button type="text" aria-label="บัญชีของฉัน"><span className="who">{user.name}</span> <DownOutlined /></Button>
         </Dropdown>

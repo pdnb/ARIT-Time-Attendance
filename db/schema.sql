@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS employees (
   start_date date,
   end_date date
 );
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS staff_code text; -- ID the university sign-in sends
+CREATE UNIQUE INDEX IF NOT EXISTS employees_staff_code ON employees (staff_code);
 
 CREATE TABLE IF NOT EXISTS users (
   id serial PRIMARY KEY,
@@ -22,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   locked_until timestamptz,
   CHECK (role = 'admin' OR employee_id IS NOT NULL)
 );
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL; -- empty for people who only use the university sign-in
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text PRIMARY KEY,
