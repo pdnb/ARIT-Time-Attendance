@@ -1,10 +1,11 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
+import type { Provider } from './oauth.ts';
 import { SESSION_HOURS, userOf, type User } from './login.ts';
 
 const COOKIE = 'arit_session';
-const PENDING = 'arit_sso'; // kept while the person is at the university sign-in page
+const PENDING: Record<Provider, string> = { sso: 'arit_sso', thaid: 'arit_thaid' }; // kept while the person is at the sign-in page. One each, so neither can answer for the other
 const LOGIN_ERROR = 'arit_login_error';
 
 export const sessionToken = async () => (await cookies()).get(COOKIE)?.value;
@@ -17,14 +18,14 @@ export async function setSessionCookie(token: string) {
 }
 export const clearSessionCookie = async () => (await cookies()).delete(COOKIE);
 
-export async function keepPending(value: string) {
-  (await cookies()).set(PENDING, value, options('/login', 600));
+export async function keepPending(provider: Provider, value: string) {
+  (await cookies()).set(PENDING[provider], value, options('/login', 600));
 }
 /** Reads the value and removes it, so each one works once. */
-export async function takePending() {
+export async function takePending(provider: Provider) {
   const jar = await cookies();
-  const value = jar.get(PENDING)?.value;
-  jar.set(PENDING, '', options('/login', 0));
+  const value = jar.get(PENDING[provider])?.value;
+  jar.set(PENDING[provider], '', options('/login', 0));
   return value;
 }
 

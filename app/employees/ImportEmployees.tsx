@@ -5,7 +5,7 @@ import { Alert, Button, Modal, Table, Tag, Upload } from 'antd';
 import { useState } from 'react';
 import { useAction } from '../../components/useAction.ts';
 import type { ImportRow } from '../../lib/employeeImport.ts';
-import { shortDate } from '../../lib/format.ts';
+import { maskCitizen, shortDate } from '../../lib/format.ts';
 import { importEmployees, previewImport } from '../actions.ts';
 
 const STATUS: Record<ImportRow['status'], { label: string; color: string; order: number }> = {
@@ -39,7 +39,7 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
       title="นำเข้าพนักงานจาก Excel"
       open={open}
       onCancel={close}
-      width={picked ? 960 : 560}
+      width={picked ? 1120 : 560}
       destroyOnHidden
       footer={
         picked && [
@@ -61,7 +61,7 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
           >
             <p className="ant-upload-drag-icon"><InboxOutlined /></p>
             <p className="ant-upload-text">{pending ? 'กำลังอ่านไฟล์' : 'เลือกไฟล์ .xlsx หรือลากมาวาง'}</p>
-            <p className="ant-upload-hint">ต้องมีคอลัมน์ รหัส และ ชื่อ จะมีรหัสบุคลากร หน่วยงาน วันเริ่มงาน วันสิ้นสุดด้วยก็ได้</p>
+            <p className="ant-upload-hint">ต้องมีคอลัมน์ รหัส และ ชื่อ จะมีรหัสบุคลากร เลขบัตรประชาชน หน่วยงาน วันเริ่มงาน วันสิ้นสุดด้วยก็ได้</p>
           </Upload.Dragger>
           <p style={{ margin: '16px 0 8px' }}>ยังไม่มีไฟล์ ใช้ไฟล์ต้นแบบที่ใส่รหัสจากเครื่องสแกนไว้ให้แล้ว</p>
           <Button icon={<DownloadOutlined />} href="/employees/template">ดาวน์โหลดไฟล์ต้นแบบ</Button>
@@ -76,12 +76,13 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
             size="small"
             dataSource={picked.rows}
             pagination={false}
-            scroll={{ x: 880, y: 380 }}
+            scroll={{ x: 1040, y: 380 }}
             columns={[
               { title: 'แถว', dataIndex: 'row', width: 60, className: 'num' },
               { title: 'รหัส', dataIndex: 'code', width: 80, className: 'num' },
               { title: 'ชื่อ', dataIndex: 'name', render: (v, r) => <>{v || '-'}{r.oldName && <div className="muted">เดิม: {r.oldName}</div>}</> },
               { title: 'รหัสบุคลากร', dataIndex: 'staff_code', width: 120, className: 'num', render: (v) => v || '-' },
+              { title: 'เลขบัตรประชาชน', dataIndex: 'citizen_last4', width: 165, className: 'num', render: (v) => (v ? maskCitizen(v) : '-') },
               { title: 'หน่วยงาน', dataIndex: 'department', render: (v) => v || '-' },
               { title: 'เริ่มงาน', dataIndex: 'start_date', width: 130, render: (v) => (v ? shortDate(v) : '-') },
               { title: 'สิ้นสุด', dataIndex: 'end_date', width: 130, render: (v) => (v ? shortDate(v) : '-') },

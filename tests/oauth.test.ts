@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { beginSignIn, finishSignIn, OAuthError, readOAuthConfig, type OAuthConfig } from '../lib/oauth.ts';
-import { mockEnv, mockSso, type MockSso } from './mock-sso.ts';
+import { beginSignIn, finishSignIn, OAuthError, readOAuthConfig, readThaidConfig, type OAuthConfig } from '../lib/oauth.ts';
+import { mockEnv, mockSso, mockThaidEnv, testCitizen, type MockSso } from './mock-sso.ts';
 
 let sso: MockSso;
 let config: OAuthConfig;
@@ -9,6 +9,7 @@ before(async () => { sso = await mockSso(); });
 after(() => sso.close());
 beforeEach(() => {
   sso.fail = '';
+  sso.grant = () => ({});
   sso.profile = (staff) => ({ data: { staff_id: staff } });
   config = readOAuthConfig(mockEnv(sso.url)).config!;
 });
@@ -68,4 +69,39 @@ test('reads the staff code as text or a number, and refuses anything else', asyn
   assert.equal(await read({ data: { staff_id: ' ๐๐12 ' } }), '0012');
   assert.equal(await read({ data: { staff_id: 12 } }), '12');
   for (const bad of [{}, null, { data: { staff_id: '' } }, { data: { staff_id: ['1'] } }, { data: { staff_id: null } }, { data: { staff_id: 'x'.repeat(65) } }]) await assert.rejects(read(bad), kind('no-code'));
+});
+
+test('ThaID settings: the real service by default, off when absent, a problem when incomplete', () => {
+  assert.deepEqual(readThaidConfig({ APP_URL: 'https://x.ac.th', CITIZEN_ID_KEY: 'k'.repeat(64) }), {});
+  const env = mockThaidEnv('', 'https://time.example.ac.th');
+  const { config: c } = readThaidConfig(env);
+  assert.equal(c?.redirectUri, 'https://time.example.ac.th/login/thaid/callback');
+  assert.equal(c?.tokenUrl, 'https://imauth.bora.dopa.go.th/api/v2/oauth2/token/');
+  assert.match(new URL(beginSignIn(c!).url).search, /scope=openid\+pid/);
+  assert.match(readThaidConfig({ ...env, THAID_CLIENT_SECRET: '' }).problem!, /THAID_CLIENT_SECRET/);
+  assert.match(readThaidConfig({ ...env, CITIZEN_ID_KEY: '' }).problem!, /CITIZEN_ID_KEY/);
+  assert.match(readThaidConfig({ ...env, CITIZEN_ID_KEY: 'short' }).problem!, /too short/);
+  assert.match(readThaidConfig({ ...env, THAID_ISSUER: 'http://imauth.example.th' }).problem!, /THAID_ISSUER/);
+});
+
+test('ThaID: takes the citizen ID from either answer, never a wrong one, and never repeats it', async () => {
+  const thaid = readThaidConfig(mockThaidEnv(sso.url)).config!;
+  const id = testCitizen(1);
+  const read = async () => {
+    const { params, pending } = await visit(id, thaid);
+    return finishSignIn(thaid, params, pending);
+  };
+  assert.equal(await read(), id); // userinfo
+  sso.grant = (pid) => ({ pid });
+  sso.fail = 'userinfo';
+  assert.equal(await read(), id); // the token answer is enough
+  const wrong = id.slice(0, 12) + ((Number(id[12]) + 1) % 10);
+  sso.grant = () => ({ pid: wrong });
+  await assert.rejects(read(), (e) => kind('no-code')(e) && !(e as Error).message.includes(wrong));
+});
+
+test('an answer for one service is refused by the other', async () => {
+  const thaid = readThaidConfig(mockThaidEnv(sso.url)).config!;
+  const { params } = await visit(testCitizen(1), thaid);
+  await assert.rejects(finishSignIn(config, params, beginSignIn(config).pending), kind('expired'));
 });

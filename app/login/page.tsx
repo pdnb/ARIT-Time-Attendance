@@ -5,5 +5,5 @@ import { LoginForm } from './LoginForm.tsx';
 
 export default async function Page() {
   if (await currentUser()) redirect('/');
-  return <LoginForm sso={oauthConfig()?.startUrl} error={await loginError()} />;
+  return <LoginForm sso={oauthConfig('sso')?.startUrl} thaid={oauthConfig('thaid')?.startUrl} error={await loginError()} />;
 }
