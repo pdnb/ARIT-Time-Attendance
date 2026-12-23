@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { computeDay, DEFAULT_RULES, isDate, monthRange, summarize, thaiNow } from '../lib/rules.ts';
+
+const later = { date: '2026-12-31', minutes: 0 };
+const day = (first?: string, last = first, extra = {}) =>
+  computeDay({ date: '2026-12-22', scans: first ? { first, last: last!, count: first === last ? 1 : 2 } : undefined, rules: DEFAULT_RULES, now: later, ...extra });
+
+test('first scan is in, last scan is out', () => {
+  assert.deepEqual(day('08:10', '16:45'), { date: '2026-12-22', in: '08:10', out: '16:45', status: 'complete', late: 0, early: 0, scans: 2, workday: true, holiday: null, note: null, adjusted: null });
+});
+test('late and early, with the start minute itself on time', () => {
+  assert.equal(day('08:30', '16:30').late, 0);
+  assert.equal(day('08:31', '16:30').late, 1);
+  assert.equal(day('08:30', '16:29').early, 1);
+  assert.equal(day('08:40', '16:30', { rules: { ...DEFAULT_RULES, graceMinutes: 10 } }).late, 0);
+  assert.equal(day('08:41', '16:30', { rules: { ...DEFAULT_RULES, graceMinutes: 10 } }).late, 11);
+});
+test('a double tap is one visit', () => {
+  const d = day('08:10', '08:12');
+  assert.deepEqual([d.in, d.out, d.status], ['08:10', null, 'incomplete']);
+});
+test('a single afternoon scan counts as leaving', () => {
+  const d = day('16:40');
+  assert.deepEqual([d.in, d.out, d.status, d.late], [null, '16:40', 'incomplete', 0]);
+});
+test('no scans: absent, waiting, future or off', () => {
+  const at = (date: string, now: { date: string; minutes: number }, holiday?: string) => computeDay({ date, rules: DEFAULT_RULES, now, holiday }).status;
+  assert.equal(at('2026-12-22', later), 'absent');
+  assert.equal(at('2026-12-22', { date: '2026-12-22', minutes: 600 }), 'waiting');
+  assert.equal(at('2026-12-22', { date: '2026-12-22', minutes: 990 }), 'absent');
+  assert.equal(at('2026-12-22', { date: '2026-12-21', minutes: 600 }), 'future');
+  assert.equal(at('2026-12-20', later), 'off');
+  assert.equal(at('2026-12-22', later, 'วันหยุด'), 'off');
+});
+test('leaving is not judged early while the day is still running', () => {
+  const d = day('08:00', '12:00', { now: { date: '2026-12-22', minutes: 780 } });
+  assert.deepEqual([d.status, d.early], ['working', 0]);
+});
+test('off-day work is never late', () => {
+  const d = computeDay({ date: '2026-12-20', scans: { first: '10:00', last: '12:00', count: 2 }, rules: DEFAULT_RULES, now: later });
+  assert.deepEqual([d.status, d.late, d.early], ['complete', 0, 0]);
+});
+test('adjustments fill in or replace times; a note alone excuses the day', () => {
+  assert.deepEqual([day('08:10', '08:10', { adjustment: { in: null, out: '16:30', note: 'ลืมสแกน' } })].map((d) => [d.in, d.out, d.status, d.adjusted])[0], ['08:10', '16:30', 'complete', { in: null, out: '16:30' }]);
+  assert.equal(day(undefined, undefined, { adjustment: { in: null, out: null, note: 'ลาป่วย' } }).status, 'noted');
+});
+test('summary counts', () => {
+  const s = summarize([day('08:40', '16:30'), day('08:00'), day(), day(undefined, undefined, { adjustment: { in: null, out: null, note: 'ลา' } }), computeDay({ date: '2026-12-20', scans: { first: '10:00', last: '12:00', count: 2 }, rules: DEFAULT_RULES, now: later })]);
+  assert.deepEqual(s, { workdays: 4, present: 2, late: 1, lateMinutes: 10, early: 0, incomplete: 1, absent: 1, noted: 1, offdayWork: 1 });
+});
+test('Thai date helpers', () => {
+  assert.deepEqual(thaiNow(new Date('2026-12-22T17:30:00Z')), { date: '2026-12-23', minutes: 30 });
+  assert.deepEqual(monthRange('2028-02'), ['2028-02-01', '2028-02-29']);
+  assert.equal(isDate('2026-02-30'), false);
+});

@@ -1,0 +1,78 @@
+-- Safe to run again: creates only what is missing.
+CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value jsonb NOT NULL);
+
+CREATE TABLE IF NOT EXISTS employees (
+  id serial PRIMARY KEY,
+  code text NOT NULL UNIQUE CHECK (code ~ '^[0-9]+$'), -- ID on the scanners
+  name text NOT NULL,
+  department text NOT NULL DEFAULT '',
+  start_date date,
+  end_date date
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id serial PRIMARY KEY,
+  username text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  role text NOT NULL CHECK (role IN ('admin', 'employee')),
+  employee_id integer UNIQUE REFERENCES employees(id),
+  must_change boolean NOT NULL DEFAULT true,
+  active boolean NOT NULL DEFAULT true,
+  failed_logins integer NOT NULL DEFAULT 0,
+  locked_until timestamptz,
+  CHECK (role = 'admin' OR employee_id IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  host text NOT NULL,
+  port integer NOT NULL DEFAULT 5005,
+  device_no integer NOT NULL DEFAULT 1, -- device ID set on the scanner
+  enabled boolean NOT NULL DEFAULT true,
+  sync_requested boolean NOT NULL DEFAULT false,
+  last_count integer NOT NULL DEFAULT 0,
+  last_attempt_at timestamptz,
+  last_ok_at timestamptz,
+  last_full_at timestamptz,
+  last_error text,
+  UNIQUE (host, port)
+);
+
+-- Raw scans, never edited. scanned_at is the scanner's own Thai wall-clock time.
+CREATE TABLE IF NOT EXISTS scans (
+  device_id integer NOT NULL REFERENCES devices(id),
+  employee_code text NOT NULL,
+  scanned_at timestamp NOT NULL,
+  raw text NOT NULL,
+  PRIMARY KEY (device_id, employee_code, scanned_at)
+);
+CREATE INDEX IF NOT EXISTS scans_time ON scans (scanned_at);
+CREATE INDEX IF NOT EXISTS scans_employee ON scans (employee_code, scanned_at);
+
+CREATE TABLE IF NOT EXISTS holidays (date date PRIMARY KEY, name text NOT NULL);
+
+CREATE TABLE IF NOT EXISTS adjustments (
+  employee_id integer NOT NULL REFERENCES employees(id),
+  work_date date NOT NULL,
+  time_in time,
+  time_out time,
+  note text NOT NULL,
+  updated_by integer NOT NULL REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (employee_id, work_date)
+);
+
+CREATE TABLE IF NOT EXISTS audit (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  user_id integer REFERENCES users(id),
+  action text NOT NULL,
+  detail jsonb NOT NULL
+);

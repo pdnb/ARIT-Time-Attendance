@@ -1,0 +1,125 @@
+'use client';
+
+import { Button, Dropdown, Form, Input, Modal, Table, Tabs, Tag, Typography } from 'antd';
+import { useState } from 'react';
+import { DateField } from '../../components/fields.tsx';
+import { PageHead } from '../../components/parts.tsx';
+import { useAction } from '../../components/useAction.ts';
+import { shortDate } from '../../lib/format.ts';
+import { issuePassword, saveEmployee, updateAccount, type EmployeeInput } from '../actions.ts';
+import type { EmployeeRow } from './page.tsx';
+
+type Unknown = { code: string; count: number; first: string; last: string };
+
+export function Employees({ rows, unknown, me }: { rows: EmployeeRow[]; unknown: Unknown[]; me: number | null }) {
+  const { run, pending } = useAction();
+  const [api, holder] = Modal.useModal();
+  const [editing, setEditing] = useState<Partial<EmployeeInput> | null>(null);
+  const [issued, setIssued] = useState<{ username: string; password: string; name: string } | null>(null);
+  const [search, setSearch] = useState('');
+  const [form] = Form.useForm();
+
+  const issue = (r: EmployeeRow) => {
+    const go = () => run(() => issuePassword(r.id), undefined, (data) => setIssued({ ...data, name: r.name }));
+    if (!r.role) go();
+    else void api.confirm({ title: `รีเซ็ตรหัสผ่านของ ${r.name}?`, content: 'รหัสผ่านเดิมจะใช้ไม่ได้ และทุกอุปกรณ์จะออกจากระบบ', okText: 'รีเซ็ต', onOk: go });
+  };
+  const account = (r: EmployeeRow) =>
+    !r.role ? <span className="muted">ยังไม่มีบัญชี</span>
+    : <>{!r.active ? <Tag>ปิดอยู่</Tag> : r.must_change ? <Tag color="gold">รอเปลี่ยนรหัส</Tag> : <Tag color="green">ใช้งานได้</Tag>}{r.role === 'admin' && <Tag color="blue">ผู้ดูแล</Tag>}</>;
+  const menu = (r: EmployeeRow) => {
+    if (r.id === me) return [];
+    if (!r.role) return [{ key: 'new', label: 'สร้างบัญชี', onClick: () => issue(r) }];
+    const role = r.role === 'admin' ? 'employee' : 'admin';
+    return [
+      { key: 'reset', label: 'รีเซ็ตรหัสผ่าน', onClick: () => issue(r) },
+      { key: 'role', label: role === 'admin' ? 'ให้สิทธิ์ผู้ดูแล' : 'ถอนสิทธิ์ผู้ดูแล', onClick: () => void api.confirm({ title: role === 'admin' ? `ให้ ${r.name} เห็นและแก้ข้อมูลของทุกคน?` : `ถอนสิทธิ์ผู้ดูแลของ ${r.name}?`, onOk: () => run(() => updateAccount(r.id, { role }), 'เปลี่ยนสิทธิ์แล้ว') }) },
+      { key: 'active', danger: Boolean(r.active), label: r.active ? 'ปิดบัญชี' : 'เปิดบัญชี', onClick: () => run(() => updateAccount(r.id, { active: !r.active }), r.active ? 'ปิดบัญชีแล้ว' : 'เปิดบัญชีแล้ว') },
+    ];
+  };
+  const shown = rows.filter((r) => `${r.code} ${r.name} ${r.department}`.toLowerCase().includes(search.trim().toLowerCase()));
+
+  return (
+    <>
+      {holder}
+      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></PageHead>
+      <Tabs
+        defaultActiveKey={rows.length ? 'all' : 'unknown'}
+        items={[
+          {
+            key: 'all',
+            label: `พนักงาน (${rows.length})`,
+            children: (
+              <>
+                <Input.Search aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 280, marginBottom: 12 }} />
+                <Table<EmployeeRow>
+                  rowKey="id"
+                  dataSource={shown}
+                  pagination={false}
+                  scroll={{ x: 760 }}
+                  locale={{ emptyText: rows.length ? 'ไม่พบพนักงานที่ค้นหา' : 'ยังไม่มีพนักงาน เพิ่มได้จากแท็บ "รหัสที่ยังไม่มีชื่อ"' }}
+                  columns={[
+                    { title: 'รหัส', dataIndex: 'code', width: 80, className: 'num' },
+                    { title: 'ชื่อ', dataIndex: 'name' },
+                    { title: 'หน่วยงาน', dataIndex: 'department', render: (v) => v || '-' },
+                    { title: 'ช่วงทำงาน', key: 'dates', render: (_, r) => (r.start_date || r.end_date ? `${r.start_date ? shortDate(r.start_date) : ''} – ${r.end_date ? shortDate(r.end_date) : 'ปัจจุบัน'}` : '-') },
+                    { title: 'บัญชี', key: 'account', render: (_, r) => account(r) },
+                    {
+                      title: '', key: 'act', width: 170,
+                      render: (_, r) => (
+                        <span style={{ display: 'flex', gap: 8 }}>
+                          <Button size="small" onClick={() => setEditing(r)}>แก้ไข</Button>
+                          {menu(r).length > 0 && <Dropdown trigger={['click']} menu={{ items: menu(r) }}><Button size="small" disabled={pending}>บัญชี</Button></Dropdown>}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              </>
+            ),
+          },
+          {
+            key: 'unknown',
+            label: `รหัสที่ยังไม่มีชื่อ (${unknown.length})`,
+            children: (
+              <Table<Unknown>
+                rowKey="code"
+                dataSource={unknown}
+                pagination={false}
+                scroll={{ x: 560 }}
+                locale={{ emptyText: 'ทุกรหัสที่สแกนมีชื่อแล้ว' }}
+                columns={[
+                  { title: 'รหัส', dataIndex: 'code', width: 100, className: 'num' },
+                  { title: 'จำนวนสแกน', dataIndex: 'count', className: 'num', align: 'right', render: (v) => v.toLocaleString('th-TH') },
+                  { title: 'สแกนครั้งแรก', dataIndex: 'first', render: shortDate },
+                  { title: 'สแกนล่าสุด', dataIndex: 'last', render: shortDate },
+                  { title: '', key: 'add', width: 120, render: (_, u) => <Button size="small" type="primary" onClick={() => setEditing({ code: u.code, start_date: u.first })}>เพิ่มชื่อ</Button> },
+                ]}
+              />
+            ),
+          },
+        ]}
+      />
+      <Modal title={editing?.id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={form.submit} okText="บันทึก" confirmLoading={pending} destroyOnHidden>
+        {editing && (
+          <Form form={form} layout="vertical" initialValues={editing} onFinish={(v) => run(() => saveEmployee({ ...v, id: editing.id }), 'บันทึกแล้ว', () => setEditing(null))}>
+            <Form.Item name="code" label="รหัสพนักงาน" extra={editing.id ? 'ถ้าเปลี่ยน ชื่อที่ใช้เข้าสู่ระบบจะเปลี่ยนตาม' : undefined} rules={[{ required: true, pattern: /^\d+$/, message: 'กรอกเป็นตัวเลข' }]}><Input inputMode="numeric" /></Form.Item>
+            <Form.Item name="name" label="ชื่อ-นามสกุล" rules={[{ required: true, whitespace: true, message: 'กรุณากรอกชื่อ' }]}><Input autoFocus maxLength={200} /></Form.Item>
+            <Form.Item name="department" label="หน่วยงาน"><Input maxLength={200} /></Form.Item>
+            <Form.Item name="start_date" label="วันเริ่มงาน" extra="ไม่นับว่าขาดก่อนวันนี้"><DateField /></Form.Item>
+            <Form.Item name="end_date" label="วันสิ้นสุด (ถ้าลาออก)" extra="ถ้าลาออก ให้ปิดบัญชีด้วย"><DateField /></Form.Item>
+          </Form>
+        )}
+      </Modal>
+      <Modal title="รหัสผ่านชั่วคราว" open={Boolean(issued)} onCancel={() => setIssued(null)} footer={<Button type="primary" onClick={() => setIssued(null)}>ส่งให้พนักงานแล้ว</Button>} mask={{ closable: false }}>
+        {issued && (
+          <>
+            <p>ส่งให้ {issued.name} โดยตรง รหัสนี้แสดงครั้งเดียว และต้องเปลี่ยนเมื่อเข้าครั้งแรก</p>
+            <p>รหัสพนักงาน: <Typography.Text strong copyable>{issued.username}</Typography.Text></p>
+            <p>รหัสผ่าน: <Typography.Text strong copyable>{issued.password}</Typography.Text></p>
+          </>
+        )}
+      </Modal>
+    </>
+  );
+}

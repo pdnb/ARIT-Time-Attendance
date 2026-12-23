@@ -1,0 +1,12 @@
+{
+  "name": "hip-cmi681s",
+  "version": "0.1.0",
+  "description": "Read-only Node.js client for HIP Series 8 attendance terminals (TCP 5005)",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "types": "./index.d.ts",
+  "bin": { "hip-cmi681s": "./cli.js" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" }
+}
