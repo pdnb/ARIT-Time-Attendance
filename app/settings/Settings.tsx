@@ -31,13 +31,13 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
             key: 'rules',
             label: 'เวลาทำงาน',
             children: (
-              <div className="panel" style={{ maxWidth: 560 }}>
+              <div className="panel">
                 <Form layout="vertical" initialValues={rules} onFinish={(v) => run(() => saveRules(v), 'บันทึกแล้ว')}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', columnGap: 16 }}>
                     <Form.Item name="workStart" label="เวลาเริ่มงาน" rules={required}><TimeField allowClear={false} /></Form.Item>
                     <Form.Item name="workEnd" label="เวลาเลิกงาน" rules={required}><TimeField allowClear={false} /></Form.Item>
+                    <Form.Item name="graceMinutes" label="ผ่อนผันก่อนนับว่าสาย (นาที)" rules={required}><InputNumber min={0} max={180} precision={0} style={{ width: '100%' }} /></Form.Item>
                   </div>
-                  <Form.Item name="graceMinutes" label="ผ่อนผันก่อนนับว่าสาย (นาที)" rules={required}><InputNumber min={0} max={180} precision={0} /></Form.Item>
                   <Form.Item name="workdays" label="วันทำงาน" rules={required}><Checkbox.Group options={[...DAYS.slice(1), DAYS[0]]} /></Form.Item>
                   <p className="muted">มีผลกับรายงานย้อนหลังทั้งหมดด้วย</p>
                   <Button type="primary" htmlType="submit" loading={pending}>บันทึก</Button>
