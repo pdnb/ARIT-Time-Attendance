@@ -31,7 +31,7 @@ export class HipDevice {
   ping(): Promise<void>;
   getRecordCount(): Promise<number>;
   getName(employeeId: string | number): Promise<string | null>;
-  /** `skip` leaves out that many of the oldest stored records. */
+  /** `skip` leaves out that many of the oldest stored records; they are still downloaded. */
   records(options?: { skip?: number }): AsyncGenerator<HipRecord, void, void>;
   getRecords(options?: { skip?: number }): Promise<HipRecord[]>;
   close(): void;

@@ -165,7 +165,8 @@ export class HipDevice {
   /**
    * All stored records in the terminal's own order. Records are yielded as blocks arrive,
    * so commit them only after the loop ends without throwing.
-   * `skip` leaves out that many of the oldest stored records, without downloading most of them.
+   * `skip` leaves out that many of the oldest stored records. They are still downloaded: older firmware
+   * ignores the block number and always sends the next block, so jumping ahead returns the wrong records.
    */
   async *records({ skip = 0 } = {}) {
     if (!Number.isInteger(skip) || skip < 0) throw new TypeError('skip must be a non-negative integer');
@@ -175,17 +176,16 @@ export class HipDevice {
     let pending = await this.#block(total, 0);
     const size = detectSize(pending, total);
     const blocks = Math.ceil((total * size) / BLOCK_SIZE);
-    const firstBlock = Math.floor((skip * size) / BLOCK_SIZE);
-    let at = skip * size - firstBlock * BLOCK_SIZE;
+    let at = skip * size;
     let left = total - skip;
-    if (firstBlock > 0) pending = Buffer.alloc(0);
-    for (let block = firstBlock; block < blocks; block++) {
+    for (let block = 0; block < blocks; block++) {
       if (block > 0) pending = Buffer.concat([pending, await this.#block(total, block)]);
       for (; left > 0 && at + size <= pending.length; at += size, left--) {
         yield parseRecord(pending.subarray(at, at + size), this.#options.utcOffsetMinutes);
       }
-      pending = pending.subarray(at);
-      at = 0;
+      const used = Math.min(at, pending.length);
+      pending = pending.subarray(used);
+      at -= used;
     }
   }
 

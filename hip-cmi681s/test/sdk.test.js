@@ -70,9 +70,11 @@ for (const [name, encode, echo] of [['older', encodeRecord, false], ['newer', en
       const got = await device.getRecords({ skip });
       assert.deepEqual(got.map((r) => r.employeeId), Array.from({ length: Math.max(0, 300 - skip) }, (_, i) => String(skip + i + 1)), `skip ${skip}`);
     }
+    // Jumping ahead is not possible: the terminal sends the next block whatever number is asked for.
     mock.requests.length = 0;
     await device.getRecords({ skip: 299 });
-    assert.equal(mock.requests.length, 3); // count, first block, last block
+    const asked = mock.requests.map((q) => Buffer.from(q, 'hex')).filter((q) => q[3] === 0xa4).map((q) => q.readUInt16LE(10));
+    assert.deepEqual(asked, Array.from({ length: Math.ceil((300 * encode({ id: 1 }).length) / 1024) }, (_, i) => i));
   });
 }
 
