@@ -7,6 +7,7 @@ import { PageHead } from '../../components/parts.tsx';
 import { useAction } from '../../components/useAction.ts';
 import { shortDate } from '../../lib/format.ts';
 import { issuePassword, saveEmployee, updateAccount, type EmployeeInput } from '../actions.ts';
+import { ImportEmployees } from './ImportEmployees.tsx';
 import type { EmployeeRow } from './page.tsx';
 
 type Unknown = { code: string; count: number; first: string; last: string };
@@ -16,6 +17,7 @@ export function Employees({ rows, unknown, me }: { rows: EmployeeRow[]; unknown:
   const [api, holder] = Modal.useModal();
   const [editing, setEditing] = useState<Partial<EmployeeInput> | null>(null);
   const [issued, setIssued] = useState<{ username: string; password: string; name: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState('');
   const [form] = Form.useForm();
 
@@ -42,7 +44,7 @@ export function Employees({ rows, unknown, me }: { rows: EmployeeRow[]; unknown:
   return (
     <>
       {holder}
-      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></PageHead>
+      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><span style={{ display: 'flex', gap: 8 }}><Button onClick={() => setImporting(true)}>นำเข้า Excel</Button><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></span></PageHead>
       <Tabs
         defaultActiveKey={rows.length ? 'all' : 'unknown'}
         items={[
@@ -100,6 +102,7 @@ export function Employees({ rows, unknown, me }: { rows: EmployeeRow[]; unknown:
           },
         ]}
       />
+      <ImportEmployees open={importing} onClose={() => setImporting(false)} />
       <Modal title={editing?.id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={form.submit} okText="บันทึก" confirmLoading={pending} destroyOnHidden>
         {editing && (
           <Form form={form} layout="vertical" initialValues={editing} onFinish={(v) => run(() => saveEmployee({ ...v, id: editing.id }), 'บันทึกแล้ว', () => setEditing(null))}>

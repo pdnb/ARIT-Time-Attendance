@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mock-device.js';
 import { getAttendance } from '../lib/attendance.ts';
 import { pool, q } from '../lib/db.ts';
+import { applyImport, planImport } from '../lib/employeeImport.ts';
 import { login, setPassword, userOf } from '../lib/login.ts';
 import { prepareDatabase } from '../lib/setup.ts';
 import { dueDevices, needsFullRead, syncDevice, type Device } from '../worker/sync.ts';
@@ -97,4 +98,27 @@ test('login, forced change, lockout and sign-out on reset', async () => {
   assert.equal(await login('admin', 'new password 1'), null); // locked
   await q("UPDATE users SET locked_until = now() - interval '1 second'");
   assert.ok(await login('admin', 'new password 1'));
+});
+
+test('import adds and updates people, keeps empty cells and never touches the rest', async () => {
+  await q("INSERT INTO employees (code, name, department, start_date) VALUES ('701', 'เดิม', 'งานเดิม', '2025-01-01'), ('702', 'ไม่อยู่ในไฟล์', '', NULL)");
+  await q("INSERT INTO scans SELECT id, '703', '2025-03-04 08:00', '' FROM devices ORDER BY id LIMIT 1");
+  const blank = { department: '', start_date: null, end_date: null };
+  const file = [
+    { ...blank, row: 2, code: '701', name: 'ใหม่' },
+    { ...blank, row: 3, code: '703', name: 'คนใหม่' },
+    { ...blank, row: 4, code: '704', name: '' },
+    { ...blank, row: 5, code: 'x', name: 'ผิด', error: 'ผิด' },
+    { ...blank, row: 6, code: '701', name: 'ก', end_date: '2024-01-01' },
+  ];
+  const plan = await planImport(file);
+  assert.deepEqual(plan.map((r) => r.status), ['update', 'new', 'blank', 'error', 'error']);
+  assert.equal(plan[0].oldName, 'เดิม');
+  assert.equal((await applyImport(plan)).length, 2);
+  assert.deepEqual(await q("SELECT code, name, department, start_date FROM employees WHERE code LIKE '70_' ORDER BY code"), [
+    { code: '701', name: 'ใหม่', department: 'งานเดิม', start_date: '2025-01-01' },
+    { code: '702', name: 'ไม่อยู่ในไฟล์', department: '', start_date: null },
+    { code: '703', name: 'คนใหม่', department: '', start_date: '2025-03-04' },
+  ]);
+  assert.deepEqual((await planImport(file.slice(0, 2))).map((r) => r.status), ['same', 'same']);
 });

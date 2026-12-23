@@ -4,15 +4,14 @@ import { isIP } from 'node:net';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { q, tx } from '../lib/db.ts';
+import { applyImport, MAX_IMPORT_BYTES, planImport, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
 import { createSession, endSession, login, setPassword, type User } from '../lib/login.ts';
 import { hashPassword, temporaryPassword } from '../lib/passwords.ts';
+import { Problem } from '../lib/problem.ts';
 import { isDate, toMinutes, type Rules } from '../lib/rules.ts';
 import { clearSessionCookie, currentUser, sessionToken, setSessionCookie } from '../lib/session.ts';
 
 export type Result<T = void> = { ok: true; data: T } | { ok: false; error: string };
-
-/** A message meant for the person using the page. */
-class Problem extends Error {}
 
 const text = (v: unknown, label: string, max: number, required = true): string => {
   const s = typeof v === 'string' ? v.trim() : '';
@@ -34,12 +33,13 @@ const time = (v: unknown, label: string): string => {
   return v;
 };
 
-/** Every admin action goes through here: checks the role on the server and records what was done. */
-async function admin<T>(action: string, detail: unknown, work: (me: User) => Promise<T>): Promise<Result<T>> {
+/** Every admin action goes through here: checks the role on the server and records what was done (not when `record` is false). */
+async function admin<T>(action: string, detail: unknown, work: (me: User) => Promise<T>, record = true): Promise<Result<T>> {
   try {
     const me = await currentUser();
     if (!me || me.role !== 'admin' || me.must_change) throw new Problem('ไม่มีสิทธิ์ กรุณาเข้าสู่ระบบใหม่');
     const data = await work(me);
+    if (!record) return { ok: true, data };
     await q('INSERT INTO audit (user_id, action, detail) VALUES ($1, $2, $3)', [me.id, action, JSON.stringify(detail ?? null)]);
     revalidatePath('/', 'layout');
     return { ok: true, data };
@@ -99,6 +99,23 @@ export async function saveEmployee(v: EmployeeInput): Promise<Result> {
       await db.query('UPDATE users SET username = $1 WHERE employee_id = $2', [code, v.id]);
     });
   });
+}
+
+const planFrom = async (form: FormData) => {
+  const file = form instanceof FormData ? form.get('file') : null;
+  if (!(file instanceof File)) throw new Problem('กรุณาเลือกไฟล์');
+  if (file.size > MAX_IMPORT_BYTES) throw new Problem('ไฟล์ใหญ่เกินไป เก็บไว้เฉพาะแผ่นงานรายชื่อพนักงาน');
+  return planImport(await readEmployeeFile(await file.arrayBuffer()));
+};
+
+/** Shows what an Excel file would change without saving anything. */
+export async function previewImport(form: FormData): Promise<Result<ImportRow[]>> {
+  return admin('employee.preview', null, () => planFrom(form), false);
+}
+
+export async function importEmployees(form: FormData): Promise<Result<number>> {
+  const saved: ImportRow[] = []; // filled below, before the audit entry is written
+  return admin('employee.import', saved, async () => saved.push(...(await applyImport(await planFrom(form)))));
 }
 
 /** Creates the account, or resets it, and returns a password that is shown once. */
