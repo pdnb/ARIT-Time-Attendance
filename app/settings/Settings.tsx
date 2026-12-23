@@ -1,7 +1,8 @@
 'use client';
 
-import { Button, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Switch, Table, Tabs, Tag } from 'antd';
+import { Button, Checkbox, Form, Input, InputNumber, Modal, Popconfirm, Switch, Tabs, Tag } from 'antd';
 import { useState } from 'react';
+import { DataList } from '../../components/DataList.tsx';
 import { DateField, TimeField } from '../../components/fields.tsx';
 import { PageHead } from '../../components/parts.tsx';
 import { useAction } from '../../components/useAction.ts';
@@ -18,6 +19,9 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
   const [deviceForm] = Form.useForm();
   const [device, setDevice] = useState<Partial<DeviceInput> | null>(null);
   const required = [{ required: true, message: 'กรุณากรอกข้อมูล' }];
+  const removeHoliday = (h: { date: string; name: string }) => <Popconfirm title={`ลบ ${h.name}?`} onConfirm={() => run(() => deleteHoliday(h.date), 'ลบแล้ว')}><Button danger aria-label={`ลบ ${h.name}`}>ลบ</Button></Popconfirm>;
+  const editDevice = (d: DeviceStatus) => <Button onClick={() => setDevice(d)} aria-label={`แก้ไข ${d.name}`}>แก้ไข</Button>;
+  const deviceStatus = (d: DeviceStatus) => (!d.enabled ? <Tag>ปิดอยู่</Tag> : d.last_error ? <><Tag color="red">เชื่อมต่อไม่ได้</Tag><div className="muted">{d.last_error}</div></> : d.stale ? <Tag color="orange">ไม่มีการดึงข้อมูล</Tag> : <Tag color="green">ปกติ</Tag>);
   return (
     <>
       <PageHead title="ตั้งค่า" />
@@ -46,20 +50,20 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
             label: `วันหยุด (${holidays.length})`,
             children: (
               <>
-                <Form form={holidayForm} layout="inline" style={{ marginBottom: 16, rowGap: 12 }} onFinish={(v) => run(() => saveHoliday(v), 'เพิ่มวันหยุดแล้ว', () => holidayForm.resetFields())}>
+                <Form form={holidayForm} layout="inline" className="inline-form" onFinish={(v) => run(() => saveHoliday(v), 'เพิ่มวันหยุดแล้ว', () => holidayForm.resetFields())}>
                   <Form.Item name="date" rules={required}><DateField label="วันที่หยุด" /></Form.Item>
                   <Form.Item name="name" rules={required}><Input aria-label="ชื่อวันหยุด" placeholder="ชื่อวันหยุด" maxLength={200} /></Form.Item>
                   <Button type="primary" htmlType="submit" loading={pending}>เพิ่มวันหยุด</Button>
                 </Form>
-                <Table
+                <DataList
                   rowKey="date"
                   dataSource={holidays}
-                  pagination={false}
+                  item={(h) => <div className="item-row"><div><b>{h.name}</b><div className="muted">{longDate(h.date)}</div></div>{removeHoliday(h)}</div>}
                   locale={{ emptyText: 'ยังไม่มีวันหยุด วันหยุดราชการที่ไม่ได้ใส่จะถูกนับเป็นไม่พบการสแกน' }}
                   columns={[
                     { title: 'วันที่', dataIndex: 'date', render: longDate },
                     { title: 'ชื่อ', dataIndex: 'name' },
-                    { title: '', key: 'del', width: 80, render: (_, h) => <Popconfirm title={`ลบ ${h.name}?`} onConfirm={() => run(() => deleteHoliday(h.date), 'ลบแล้ว')}><Button size="small" danger>ลบ</Button></Popconfirm> },
+                    { title: '', key: 'del', width: 80, render: (_, h) => removeHoliday(h) },
                   ]}
                 />
               </>
@@ -71,18 +75,28 @@ export function Settings({ rules, devices, holidays }: { rules: Rules; devices: 
             children: (
               <>
                 <Button style={{ marginBottom: 12 }} onClick={() => setDevice({ port: 5005, device_no: 1, enabled: true })}>เพิ่มเครื่องสแกน</Button>
-                <Table<DeviceStatus>
+                <DataList<DeviceStatus>
                   rowKey="id"
                   dataSource={devices}
-                  pagination={false}
+                  item={(d) => (
+                    <div className="item-row">
+                      <div>
+                        <b>{d.name}</b>
+                        <div className="muted num">{d.host}:{d.port} · หมายเลข {d.device_no}</div>
+                        {deviceStatus(d)}
+                        <div className="muted">{d.last_ok_at ? `ดึงสำเร็จล่าสุด ${moment(d.last_ok_at)}` : 'ยังไม่เคยดึงสำเร็จ'}</div>
+                      </div>
+                      {editDevice(d)}
+                    </div>
+                  )}
                   scroll={{ x: 760 }}
                   columns={[
                     { title: 'ชื่อ', dataIndex: 'name' },
                     { title: 'ที่อยู่', key: 'host', className: 'num', render: (_, d) => `${d.host}:${d.port}` },
                     { title: 'หมายเลขเครื่อง', dataIndex: 'device_no', className: 'num' },
-                    { title: 'สถานะ', key: 'status', render: (_, d) => (!d.enabled ? <Tag>ปิดอยู่</Tag> : d.last_error ? <><Tag color="red">เชื่อมต่อไม่ได้</Tag><div className="muted">{d.last_error}</div></> : d.stale ? <Tag color="orange">ไม่มีการดึงข้อมูล</Tag> : <Tag color="green">ปกติ</Tag>) },
+                    { title: 'สถานะ', key: 'status', render: (_, d) => deviceStatus(d) },
                     { title: 'ดึงสำเร็จล่าสุด', dataIndex: 'last_ok_at', render: (v) => (v ? moment(v) : '-') },
-                    { title: '', key: 'edit', width: 80, render: (_, d) => <Button size="small" onClick={() => setDevice(d)}>แก้ไข</Button> },
+                    { title: '', key: 'edit', width: 80, render: (_, d) => editDevice(d) },
                   ]}
                 />
               </>

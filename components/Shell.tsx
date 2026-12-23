@@ -1,6 +1,6 @@
 'use client';
 
-import { DownOutlined, UserOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CalendarOutlined, ClockCircleOutlined, DownOutlined, SettingOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Dropdown, Menu } from 'antd';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -8,16 +8,23 @@ import type { ReactNode } from 'react';
 import { signOut } from '../app/actions.ts';
 import type { User } from '../lib/login.ts';
 
-const ADMIN = [['/today', 'รายวัน'], ['/reports', 'รายงานเดือน'], ['/employees', 'พนักงาน'], ['/settings', 'ตั้งค่า']];
+type Item = { href: string; label: string; short: string; icon: ReactNode };
+const ADMIN: Item[] = [
+  { href: '/today', label: 'รายวัน', short: 'รายวัน', icon: <CalendarOutlined /> },
+  { href: '/reports', label: 'รายงานเดือน', short: 'รายงาน', icon: <BarChartOutlined /> },
+  { href: '/employees', label: 'พนักงาน', short: 'พนักงาน', icon: <TeamOutlined /> },
+  { href: '/settings', label: 'ตั้งค่า', short: 'ตั้งค่า', icon: <SettingOutlined /> },
+];
+const ME: Item = { href: '/me', label: 'เวลาของฉัน', short: 'ของฉัน', icon: <ClockCircleOutlined /> };
 
 export function Shell({ user, children }: { user: User; children: ReactNode }) {
   const path = usePathname();
-  const links = [...(user.role === 'admin' ? ADMIN : []), ...(user.employee_id ? [['/me', 'เวลาของฉัน']] : [])];
+  const links = [...(user.role === 'admin' ? ADMIN : []), ...(user.employee_id ? [ME] : [])];
   return (
     <>
       <header className="topbar">
         <Link href="/" className="brand">ลงเวลา ARIT</Link>
-        {links.length > 1 && <Menu mode="horizontal" selectedKeys={links.map(([href]) => href).filter((href) => path.startsWith(href))} items={links.map(([href, label]) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />}
+        {links.length > 1 && <Menu mode="horizontal" selectedKeys={links.map((l) => l.href).filter((href) => path.startsWith(href))} items={links.map(({ href, label }) => ({ key: href, label: <Link href={href}>{label}</Link> }))} />}
         <Dropdown
           trigger={['click']}
           rootClassName="account-menu"
@@ -27,6 +34,11 @@ export function Shell({ user, children }: { user: User; children: ReactNode }) {
         </Dropdown>
       </header>
       <main className="content">{children}</main>
+      {links.length > 1 && (
+        <nav className="tabbar" aria-label="เมนูหลัก">
+          {links.map((l) => <Link key={l.href} href={l.href} aria-current={path.startsWith(l.href) ? 'page' : undefined}>{l.icon}<span>{l.short}</span></Link>)}
+        </nav>
+      )}
     </>
   );
 }

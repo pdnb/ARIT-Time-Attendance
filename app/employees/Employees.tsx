@@ -1,8 +1,9 @@
 'use client';
 
-import { Alert, Button, Dropdown, Form, Input, Modal, Table, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Dropdown, Form, Input, Modal, Tabs, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { DataList } from '../../components/DataList.tsx';
 import { DateField } from '../../components/fields.tsx';
 import { PageHead } from '../../components/parts.tsx';
 import { useAction } from '../../components/useAction.ts';
@@ -41,6 +42,14 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
       { key: 'active', danger: Boolean(r.active), label: r.active ? 'ปิดบัญชี' : 'เปิดบัญชี', onClick: () => run(() => updateAccount(r.id, { active: !r.active }), r.active ? 'ปิดบัญชีแล้ว' : 'เปิดบัญชีแล้ว') },
     ];
   };
+  const period = (r: EmployeeRow) => (r.start_date || r.end_date ? `${r.start_date ? shortDate(r.start_date) : ''} – ${r.end_date ? shortDate(r.end_date) : 'ปัจจุบัน'}` : '');
+  const actions = (r: EmployeeRow) => (
+    <span className="actions">
+      <Button onClick={() => setEditing(r)} aria-label={`แก้ไข ${r.name}`}>แก้ไข</Button>
+      {menu(r).length > 0 && <Dropdown trigger={['click']} menu={{ items: menu(r) }}><Button disabled={pending} aria-label={`บัญชีของ ${r.name}`}>บัญชี</Button></Dropdown>}
+    </span>
+  );
+  const nameIt = (u: Unknown) => <Button type="primary" onClick={() => setEditing({ code: u.code, start_date: u.first })} aria-label={`เพิ่มชื่อให้รหัส ${u.code}`}>เพิ่มชื่อ</Button>;
   const today = dayjs().format('YYYY-MM-DD');
   const missing = sso ? rows.filter((r) => !r.staff_code && !(r.end_date && r.end_date < today)).length : 0;
   const shown = rows.filter((r) => `${r.code} ${r.staff_code ?? ''} ${r.name} ${r.department}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -48,7 +57,7 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
   return (
     <>
       {holder}
-      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><span style={{ display: 'flex', gap: 8 }}><Button onClick={() => setImporting(true)}>นำเข้า Excel</Button><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></span></PageHead>
+      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><span className="actions"><Button onClick={() => setImporting(true)}>นำเข้า Excel</Button><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></span></PageHead>
       {missing > 0 && <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={`${missing} คนยังไม่มีรหัสบุคลากร จึงเข้าด้วยบัญชีมหาวิทยาลัยไม่ได้`} />}
       <Tabs
         defaultActiveKey={rows.length ? 'all' : 'unknown'}
@@ -58,11 +67,19 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
             label: `พนักงาน (${rows.length})`,
             children: (
               <>
-                <Input.Search aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 280, marginBottom: 12 }} />
-                <Table<EmployeeRow>
+                <Input.Search aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" className="search" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
+                <DataList<EmployeeRow>
                   rowKey="id"
                   dataSource={shown}
-                  pagination={false}
+                  item={(r) => (
+                    <>
+                      <div className="item-head"><b>{r.name}</b><span className="muted num">{r.code}</span></div>
+                      {r.department && <div className="muted">{r.department}</div>}
+                      {r.staff_code && <div className="muted num">รหัสบุคลากร {r.staff_code}</div>}
+                      {period(r) && <div className="muted">{period(r)}</div>}
+                      <div className="item-foot"><div className="tags">{account(r)}</div>{actions(r)}</div>
+                    </>
+                  )}
                   scroll={{ x: 860 }}
                   locale={{ emptyText: rows.length ? 'ไม่พบพนักงานที่ค้นหา' : 'ยังไม่มีพนักงาน เพิ่มได้จากแท็บ "รหัสที่ยังไม่มีชื่อ"' }}
                   columns={[
@@ -70,16 +87,11 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
                     { title: 'ชื่อ', dataIndex: 'name' },
                     { title: 'รหัสบุคลากร', dataIndex: 'staff_code', className: 'num', render: (v) => v || '-' },
                     { title: 'หน่วยงาน', dataIndex: 'department', render: (v) => v || '-' },
-                    { title: 'ช่วงทำงาน', key: 'dates', render: (_, r) => (r.start_date || r.end_date ? `${r.start_date ? shortDate(r.start_date) : ''} – ${r.end_date ? shortDate(r.end_date) : 'ปัจจุบัน'}` : '-') },
-                    { title: 'บัญชี', key: 'account', render: (_, r) => account(r) },
+                    { title: 'ช่วงทำงาน', key: 'dates', render: (_, r) => period(r) || '-' },
+                    { title: 'บัญชี', key: 'account', render: (_, r) => <div className="tags">{account(r)}</div> },
                     {
-                      title: '', key: 'act', width: 170,
-                      render: (_, r) => (
-                        <span style={{ display: 'flex', gap: 8 }}>
-                          <Button size="small" onClick={() => setEditing(r)}>แก้ไข</Button>
-                          {menu(r).length > 0 && <Dropdown trigger={['click']} menu={{ items: menu(r) }}><Button size="small" disabled={pending}>บัญชี</Button></Dropdown>}
-                        </span>
-                      ),
+                      title: '', key: 'act', width: 180,
+                      render: (_, r) => actions(r),
                     },
                   ]}
                 />
@@ -90,10 +102,15 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
             key: 'unknown',
             label: `รหัสที่ยังไม่มีชื่อ (${unknown.length})`,
             children: (
-              <Table<Unknown>
+              <DataList<Unknown>
                 rowKey="code"
                 dataSource={unknown}
-                pagination={false}
+                item={(u) => (
+                  <div className="item-row">
+                    <div><b className="num">{u.code}</b><div className="muted">สแกน {u.count.toLocaleString('th-TH')} ครั้ง ล่าสุด {shortDate(u.last)}</div></div>
+                    {nameIt(u)}
+                  </div>
+                )}
                 scroll={{ x: 560 }}
                 locale={{ emptyText: 'ทุกรหัสที่สแกนมีชื่อแล้ว' }}
                 columns={[
@@ -101,7 +118,7 @@ export function Employees({ rows, unknown, me, sso }: { rows: EmployeeRow[]; unk
                   { title: 'จำนวนสแกน', dataIndex: 'count', className: 'num', align: 'right', render: (v) => v.toLocaleString('th-TH') },
                   { title: 'สแกนครั้งแรก', dataIndex: 'first', render: shortDate },
                   { title: 'สแกนล่าสุด', dataIndex: 'last', render: shortDate },
-                  { title: '', key: 'add', width: 120, render: (_, u) => <Button size="small" type="primary" onClick={() => setEditing({ code: u.code, start_date: u.first })}>เพิ่มชื่อ</Button> },
+                  { title: '', key: 'add', width: 120, render: (_, u) => nameIt(u) },
                 ]}
               />
             ),
