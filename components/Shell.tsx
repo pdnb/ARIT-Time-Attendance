@@ -14,7 +14,7 @@ type Item = { href: string; label: string; short: string; icon: ReactNode };
 const ADMIN: Item[] = [
   { href: '/today', label: 'รายวัน', short: 'รายวัน', icon: <CalendarOutlined /> },
   { href: '/reports', label: 'รายงานเดือน', short: 'รายงาน', icon: <BarChartOutlined /> },
-  { href: '/employees', label: 'พนักงาน', short: 'พนักงาน', icon: <TeamOutlined /> },
+  { href: '/employees', label: 'บุคลากร', short: 'บุคลากร', icon: <TeamOutlined /> },
   { href: '/settings', label: 'ตั้งค่า', short: 'ตั้งค่า', icon: <SettingOutlined /> },
 ];
 const ME: Item = { href: '/me', label: 'เวลาของฉัน', short: 'ของฉัน', icon: <ClockCircleOutlined /> };

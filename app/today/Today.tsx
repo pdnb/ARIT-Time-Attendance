@@ -58,18 +58,18 @@ export function Today({ date, today, rows, devices, unknown, work }: { date: str
           description={d.last_ok_at ? undefined : 'ยังไม่เคยดึงสำเร็จ ตรวจว่าเปิดโปรแกรมตัวดึงข้อมูลอยู่'}
         />
       ))}
-      {unknown > 0 && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={<>มี {unknown} รหัสที่สแกนแล้วแต่ยังไม่มีชื่อ จึงไม่อยู่ในรายการ <Link href="/employees">เพิ่มชื่อพนักงาน</Link></>} />}
+      {unknown > 0 && <Alert type="info" showIcon style={{ marginBottom: 12 }} title={<>มี {unknown} รหัสที่สแกนแล้วแต่ยังไม่มีชื่อ จึงไม่อยู่ในรายการ <Link href="/employees">เพิ่มชื่อบุคลากร</Link></>} />}
       <Stats
         selected={filter}
         onSelect={setFilter}
         items={Object.keys(FILTERS).map((label) => ({ label, value: n(label), tone: TONES[label] }))}
       />
-      <Input.Search className="search" aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
+      <Input.Search className="search" aria-label="ค้นหาบุคลากร" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
       <DataList<Row>
         rowKey={(r) => r.employee.id}
         dataSource={shown}
         scroll={{ x: 900 }}
-        locale={{ emptyText: rows.length ? 'ไม่มีรายการที่ตรงเงื่อนไข' : 'ยังไม่มีพนักงานในระบบ' }}
+        locale={{ emptyText: rows.length ? 'ไม่มีรายการที่ตรงเงื่อนไข' : 'ยังไม่มีบุคลากรในระบบ' }}
         columns={[
           { title: 'รหัส', width: 80, className: 'num', render: (_, r) => r.employee.code },
           { title: 'ชื่อ', render: (_, r) => person(r) },

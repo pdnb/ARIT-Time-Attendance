@@ -1,6 +1,6 @@
 'use client';
 
-import { Segmented } from 'antd';
+import { Segmented, Tag } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { longDate, moment } from '../lib/format.ts';
@@ -73,7 +73,7 @@ function TodayCard({ name, day, freshness, work }: { name: string; day: Day; fre
   return (
     <section className="panel today">
       <h2>สวัสดี {name}</h2>
-      <p>{longDate(day.date)}</p>
+      <p>{longDate(day.date)} <Tag color="blue">วันนี้</Tag></p>
       {/* Keyed by the time, so a newly arrived scan animates in. */}
       <dl className="times">
         <div><dt>เข้า</dt><dd key={day.in}>{day.in ?? '-'}</dd></div>

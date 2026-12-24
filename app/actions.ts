@@ -38,8 +38,8 @@ const time = (v: unknown, label: string): string => {
 };
 
 const TAKEN: Record<string, string> = {
-  employees_staff_code: 'รหัสบุคลากรนี้เป็นของพนักงานคนอื่นแล้ว',
-  employees_citizen_hash: 'เลขบัตรประชาชนนี้เป็นของพนักงานคนอื่นแล้ว',
+  employees_staff_code: 'รหัสบุคลากรนี้เป็นของบุคลากรคนอื่นแล้ว',
+  employees_citizen_hash: 'เลขบัตรประชาชนนี้เป็นของบุคลากรคนอื่นแล้ว',
 };
 
 /** Every admin action goes through here: checks the role on the server and records what was done (not when `record` is false). */
@@ -65,7 +65,7 @@ export async function signIn(values: { username: string; password: string }): Pr
   const username = String(values?.username ?? '').trim();
   const password = String(values?.password ?? '');
   const token = username.length <= 100 && password.length <= 200 ? await login(username, password) : null;
-  if (!token) return { ok: false, error: ssoEnabled() ? 'เข้าสู่ระบบไม่สำเร็จ รหัสผ่านใช้ได้เฉพาะผู้ดูแล ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' : 'เข้าสู่ระบบไม่สำเร็จ ตรวจสอบรหัสพนักงานและรหัสผ่าน ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' };
+  if (!token) return { ok: false, error: ssoEnabled() ? 'เข้าสู่ระบบไม่สำเร็จ รหัสผ่านใช้ได้เฉพาะผู้ดูแล ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' : 'เข้าสู่ระบบไม่สำเร็จ ตรวจสอบรหัสในเครื่องสแกนและรหัสผ่าน ถ้าผิดครบ 5 ครั้งต้องรอ 15 นาที' };
   await setSessionCookie(token);
   redirect('/');
 }
@@ -83,7 +83,7 @@ export async function changePassword(values: { current: string; next: string }):
   const current = String(values?.current ?? '');
   const next = String(values?.next ?? '');
   if (next.length < 8 || next.length > 200) return { ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร' };
-  if (next === current || next === me.username) return { ok: false, error: 'รหัสผ่านใหม่ต้องไม่ซ้ำรหัสเดิมหรือรหัสพนักงาน' };
+  if (next === current || next === me.username) return { ok: false, error: 'รหัสผ่านใหม่ต้องไม่ซ้ำรหัสเดิมหรือรหัสในเครื่องสแกน' };
   if (current.length > 200 || !(await login(me.username, current))) return { ok: false, error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' };
   await setPassword(me.id, next, false);
   await setSessionCookie(await createSession(me.id));
@@ -137,8 +137,8 @@ export async function saveEmployee({ citizen_id, remove_citizen, ...v }: Employe
   // The full citizen ID must not reach the audit log.
   const detail: Record<string, unknown> = { ...v };
   return admin('employee.save', detail, async () => {
-    const code = text(v.code, 'รหัสพนักงาน', 16);
-    if (!/^(0|[1-9]\d*)$/.test(code)) throw new Problem('รหัสพนักงานต้องเป็นตัวเลข ไม่ขึ้นต้นด้วย 0');
+    const code = text(v.code, 'รหัสในเครื่องสแกน', 16);
+    if (!/^(0|[1-9]\d*)$/.test(code)) throw new Problem('รหัสในเครื่องสแกนต้องเป็นตัวเลข ไม่ขึ้นต้นด้วย 0');
     const start = optionalDate(v.start_date, 'วันเริ่มงาน');
     const end = optionalDate(v.end_date, 'วันสิ้นสุด');
     if (start && end && end < start) throw new Problem('วันสิ้นสุดต้องไม่ก่อนวันเริ่มงาน');
@@ -155,7 +155,7 @@ export async function saveEmployee({ citizen_id, remove_citizen, ...v }: Employe
       }
       await signOutIfReassigned(db, 'e.id = $1', v.id, { staff_code: fields[5], ...(change && { citizen_hash: citizen[0] }) });
       const { rowCount } = await db.query('UPDATE employees SET code = $1, name = $2, department = $3, start_date = $4, end_date = $5, staff_code = $6 WHERE id = $7', [...fields, v.id]);
-      if (!rowCount) throw new Problem('ไม่พบพนักงานนี้');
+      if (!rowCount) throw new Problem('ไม่พบบุคลากรนี้');
       if (change) await db.query('UPDATE employees SET citizen_hash = $1, citizen_last4 = $2 WHERE id = $3', [...citizen, v.id]);
       await db.query('UPDATE users SET username = $1 WHERE employee_id = $2', [code, v.id]);
     });
@@ -165,7 +165,7 @@ export async function saveEmployee({ citizen_id, remove_citizen, ...v }: Employe
 const planFrom = async (form: FormData) => {
   const file = form instanceof FormData ? form.get('file') : null;
   if (!(file instanceof File)) throw new Problem('กรุณาเลือกไฟล์');
-  if (file.size > MAX_IMPORT_BYTES) throw new Problem('ไฟล์ใหญ่เกินไป เก็บไว้เฉพาะแผ่นงานรายชื่อพนักงาน');
+  if (file.size > MAX_IMPORT_BYTES) throw new Problem('ไฟล์ใหญ่เกินไป เก็บไว้เฉพาะแผ่นงานรายชื่อบุคลากร');
   return planImport(await readEmployeeFile(await file.arrayBuffer()));
 };
 
@@ -184,8 +184,8 @@ export async function issuePassword(employeeId: number): Promise<Result<{ userna
   return admin('account.password', { employeeId }, async (me) => {
     if (me.employee_id === employeeId) throw new Problem('เปลี่ยนรหัสผ่านของตัวเองที่เมนูเปลี่ยนรหัสผ่าน');
     const [employee] = await q<{ code: string; role: string | null }>('SELECT e.code, u.role FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.id = $1', [employeeId]);
-    if (!employee) throw new Problem('ไม่พบพนักงานนี้');
-    if (ssoEnabled() && employee.role !== 'admin') throw new Problem('พนักงานเข้าด้วยบัญชีมหาวิทยาลัยหรือ ThaID ออกรหัสผ่านได้เฉพาะผู้ดูแล');
+    if (!employee) throw new Problem('ไม่พบบุคลากรนี้');
+    if (ssoEnabled() && employee.role !== 'admin') throw new Problem('บุคลากรเข้าด้วยบัญชีมหาวิทยาลัยหรือ ThaID ออกรหัสผ่านได้เฉพาะผู้ดูแล');
     const password = temporaryPassword();
     const [user] = await q<{ id: number }>(
       `INSERT INTO users (username, password_hash, role, employee_id) VALUES ($1, $2, 'employee', $3)
@@ -206,7 +206,7 @@ export async function updateAccount(employeeId: number, change: { role?: 'admin'
       'UPDATE users SET role = coalesce($2, role), active = coalesce($3, active) WHERE employee_id = $1 RETURNING id',
       [employeeId, change.role ?? null, change.active ?? null],
     );
-    if (!user) throw new Problem('พนักงานคนนี้ยังไม่มีบัญชี');
+    if (!user) throw new Problem('บุคลากรคนนี้ยังไม่มีบัญชี');
     await q('DELETE FROM sessions WHERE user_id = $1', [user.id]);
     await q('DELETE FROM push_subscriptions WHERE user_id = $1', [user.id]);
   });

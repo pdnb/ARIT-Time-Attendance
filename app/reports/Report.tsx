@@ -37,7 +37,7 @@ export function Report({ month, thisMonth, rows }: { month: string; thisMonth: s
         </div>
       </PageHead>
       <div className="tools">
-        <Input.Search className="search" aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input.Search className="search" aria-label="ค้นหาบุคลากร" placeholder="ค้นหาชื่อหรือรหัส" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
         {/* The table sorts from its headings; the phone list has none. */}
         <div className="as-list"><Select<Order> aria-label="เรียงลำดับ" value={order} onChange={setOrder} options={ORDERS} /></div>
       </div>
@@ -58,7 +58,7 @@ export function Report({ month, thisMonth, rows }: { month: string; thisMonth: s
           </>
         )}
         scroll={{ x: 1080 }}
-        locale={{ emptyText: rows.length ? 'ไม่พบพนักงานที่ค้นหา' : 'ยังไม่มีพนักงานในระบบ' }}
+        locale={{ emptyText: rows.length ? 'ไม่พบบุคลากรที่ค้นหา' : 'ยังไม่มีบุคลากรในระบบ' }}
         columns={[
           { title: 'รหัส', width: 72, className: 'num', render: (_, r) => r.employee.code },
           { title: 'ชื่อ', render: (_, r) => person(r) },
