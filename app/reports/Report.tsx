@@ -58,7 +58,7 @@ export function Report({ month, thisMonth, rows }: { month: string; thisMonth: s
           </>
         )}
         scroll={{ x: 1080 }}
-        locale={{ emptyText: rows.length ? 'ไม่พบบุคลากรที่ค้นหา' : 'ยังไม่มีบุคลากรในระบบ' }}
+        locale={{ emptyText: rows.length ? 'ไม่พบบุคลากรที่ค้นหา' : 'ไม่มีบุคลากรในเดือนนี้' }}
         columns={[
           { title: 'รหัส', width: 72, className: 'num', render: (_, r) => r.employee.code },
           { title: 'ชื่อ', render: (_, r) => person(r) },

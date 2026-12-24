@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
-import { getAttendance } from '../../lib/attendance.ts';
+import { getMonthReport } from '../../lib/attendance.ts';
 import { monthName, shortDate, STATUS } from '../../lib/format.ts';
-import { monthRange, summarize } from '../../lib/rules.ts';
+import { summarize } from '../../lib/rules.ts';
 import { currentUser } from '../../lib/session.ts';
 
 export async function GET(request: Request) {
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   if (!user || user.role !== 'admin' || user.must_change) return new Response('Forbidden', { status: 403 });
   const month = new URL(request.url).searchParams.get('month') ?? '';
   if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return new Response('Invalid month', { status: 400 });
-  const people = await getAttendance(...monthRange(month));
+  const people = await getMonthReport(month);
 
   const book = new ExcelJS.Workbook();
   const summary = book.addWorksheet('สรุป', { views: [{ state: 'frozen', ySplit: 2 }] });
