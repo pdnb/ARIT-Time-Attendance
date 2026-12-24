@@ -1,8 +1,8 @@
 import webpush from 'web-push';
-import { getAttendance } from './attendance.ts';
+import { getAttendance, getRules } from './attendance.ts';
 import { q } from './db.ts';
 import { shortDate, STATUS } from './format.ts';
-import { datesBetween, needsCheck, SAME_VISIT_MINUTES, thaiNow } from './rules.ts';
+import { datesBetween, needsCheck, SAME_VISIT_MINUTES, thaiNow, toMinutes, type Day, type WorkHours } from './rules.ts';
 
 export type Subscription = { endpoint: string; p256dh: string; auth: string };
 export type Message = { title: string; body: string };
@@ -15,6 +15,12 @@ const MINUTE = 60_000;
 const SCAN_MAX_AGE_MS = 30 * MINUTE;
 const CHECK_FROM_MINUTES = 9 * 60;
 const CHECK_DAYS = 7;
+const START_BEFORE_MINUTES = 10;
+const END_AFTER_MINUTES = 15;
+/** How long after that the evening reminder may still go out, if the worker or a scanner was away. */
+const END_WINDOW_MINUTES = 30;
+/** Every scanner must have been read this long after work ended. Leaves room for the 5 minutes between reads. */
+const END_READ_AFTER_MINUTES = 10;
 const SEND_TIMEOUT_MS = 10_000;
 const MAX_BROWSERS = 10;
 
@@ -74,6 +80,24 @@ export function newVisits(scans: number[], sent: number[], now: number, since: n
   return scans.filter((t, i) => (i === 0 || t - scans[i - 1] >= same) && t >= since && now - t <= SCAN_MAX_AGE_MS && !sent.some((s) => Math.abs(s - t) < same));
 }
 
+type Reminder = 'start' | 'end';
+
+/** The reminder due at this minute of the day, and the minute from which it is no longer useful. */
+export function reminderAt(hours: WorkHours, minutes: number): { kind: Reminder; until: number } | null {
+  const start = toMinutes(hours.workStart);
+  const due = toMinutes(hours.workEnd) + END_AFTER_MINUTES;
+  if (minutes >= start - START_BEFORE_MINUTES && minutes < start) return { kind: 'start', until: start };
+  if (minutes >= due && minutes < due + END_WINDOW_MINUTES) return { kind: 'end', until: due + END_WINDOW_MINUTES };
+  return null;
+}
+
+/** Before work: nothing scanned yet. After work: scanned today, but not since work ended. */
+export function needsReminder(kind: Reminder, day: Day, workEnd: string): boolean {
+  if (!day.workday) return false;
+  const last = day.out ?? day.in;
+  return kind === 'start' ? !last : last !== null && toMinutes(last) < toMinutes(workEnd);
+}
+
 /** A Thai wall-clock string or Date as milliseconds that compare with each other, whatever the server's time zone. */
 const wallMs = (wall: string) => Date.parse(`${wall.replace(' ', 'T')}Z`);
 const toWallMs = (at: Date) => at.getTime() + 7 * 3600_000;
@@ -82,7 +106,7 @@ const wallText = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace
 type Recipient = { employee_id: number; code: string; since: Date; subscriptions: Subscription[] };
 
 /** Records each key and returns the ones that were not recorded before. Recorded before sending: better missed than repeated. */
-async function claim(employeeId: number, kind: 'scan' | 'check', keys: string[]): Promise<string[]> {
+async function claim(employeeId: number, kind: 'scan' | 'check' | Reminder, keys: string[]): Promise<string[]> {
   if (!keys.length) return [];
   const rows = await q<{ key: string }>('INSERT INTO notices (employee_id, kind, key) SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING RETURNING key', [employeeId, kind, keys]);
   return rows.map((r) => r.key).sort();
@@ -127,6 +151,30 @@ async function announceMissing(to: Recipient, now: Date, send: Send, errors: str
   await deliver(to, fresh.length === 1 ? `${shortDate(only.date)}: ${STATUS[only.status].label}` : `มี ${fresh.length} วันที่ต้องตรวจสอบ`, 86_400, send, errors);
 }
 
+/** Whether every scanner in use has been read since then. */
+async function allReadSince(at: Date): Promise<boolean> {
+  const [{ complete }] = await q<{ complete: boolean | null }>('SELECT bool_and(coalesce(last_ok_at >= $1, false)) AS complete FROM devices WHERE enabled', [at]);
+  return complete === true;
+}
+
+/** The reminder due now and the employees it is for, or null. */
+async function dueReminder(now: Date) {
+  const today = thaiNow(now);
+  const rules = await getRules();
+  const due = reminderAt(rules, today.minutes);
+  if (!due) return null;
+  const midnight = Date.parse(`${today.date}T00:00:00+07:00`);
+  if (due.kind === 'end' && !(await allReadSince(new Date(midnight + (toMinutes(rules.workEnd) + END_READ_AFTER_MINUTES) * MINUTE)))) return null;
+  const people = await getAttendance(today.date, today.date, undefined, today);
+  return {
+    kind: due.kind,
+    date: today.date,
+    body: due.kind === 'start' ? `เริ่มงาน ${rules.workStart} น. อย่าลืมสแกนเข้า` : `ยังไม่พบการสแกนออกหลังเลิกงาน ${rules.workEnd} น. อย่าลืมสแกนออก`,
+    ttlSeconds: (due.until - today.minutes) * 60,
+    employeeIds: new Set(people.filter((p) => needsReminder(due.kind, p.days[0], rules.workEnd)).map((p) => p.employee.id)),
+  };
+}
+
 /** Sends whatever is due. Safe to call often: each event is announced once. */
 export async function sendNotices(now: Date, send: Send): Promise<string[]> {
   const errors: string[] = [];
@@ -141,14 +189,14 @@ export async function sendNotices(now: Date, send: Send): Promise<string[]> {
   if (!recipients.length) return errors;
 
   // A day is only called missing once every scanner has been read after it ended.
-  const [{ complete }] = await q<{ complete: boolean | null }>('SELECT bool_and(coalesce(last_ok_at >= $1, false)) AS complete FROM devices WHERE enabled', [
-    new Date(`${today.date}T00:00:00+07:00`),
-  ]);
-  const checkDue = complete === true && today.minutes >= CHECK_FROM_MINUTES;
+  const checkDue = today.minutes >= CHECK_FROM_MINUTES && (await allReadSince(new Date(`${today.date}T00:00:00+07:00`)));
+  const reminder = await dueReminder(now);
 
   for (const to of recipients) {
     try {
       await announceScans(to, toWallMs(now), send, errors);
+      if (reminder?.employeeIds.has(to.employee_id) && (await claim(to.employee_id, reminder.kind, [reminder.date])).length)
+        await deliver(to, reminder.body, reminder.ttlSeconds, send, errors);
       if (checkDue) await announceMissing(to, now, send, errors);
     } catch (e) {
       errors.push(`employee ${to.employee_id}: ${(e as Error).message}`);

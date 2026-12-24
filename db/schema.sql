@@ -110,8 +110,11 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 -- What has already been announced, so nothing is sent twice.
 CREATE TABLE IF NOT EXISTS notices (
   employee_id integer NOT NULL REFERENCES employees(id),
-  kind text NOT NULL CHECK (kind IN ('scan', 'check')),
-  key text NOT NULL, -- 'YYYY-MM-DD HH:mm' of a visit, or the date that needs checking
+  kind text NOT NULL CHECK (kind IN ('scan', 'check', 'start', 'end')),
+  key text NOT NULL, -- 'YYYY-MM-DD HH:mm' of a visit, the date that needs checking, or the date of a reminder
   sent_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (employee_id, kind, key)
 );
+-- Databases made before the reminders existed allow only the first two kinds.
+ALTER TABLE notices DROP CONSTRAINT IF EXISTS notices_kind_check;
+ALTER TABLE notices ADD CONSTRAINT notices_kind_check CHECK (kind IN ('scan', 'check', 'start', 'end'));
