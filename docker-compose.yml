@@ -1,0 +1,50 @@
+# For Coolify (Docker Compose build pack). Set the values in Coolify, not here.
+# PostgreSQL is a separate Coolify resource, so its backups are managed there.
+x-app: &app
+  build: .
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    # The image's own command: update the tables, then start the website on port 3100.
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      CITIZEN_ID_KEY: ${CITIZEN_ID_KEY:?}
+      APP_URL: ${APP_URL:?}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      OAUTH_AUTHORIZE_URL: ${OAUTH_AUTHORIZE_URL:-}
+      OAUTH_TOKEN_URL: ${OAUTH_TOKEN_URL:-}
+      OAUTH_USERINFO_URL: ${OAUTH_USERINFO_URL:-}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
+      OAUTH_STAFF_FIELD: ${OAUTH_STAFF_FIELD:-}
+      OAUTH_SCOPE: ${OAUTH_SCOPE:-}
+      OAUTH_TOKEN_AUTH: ${OAUTH_TOKEN_AUTH:-}
+      THAID_CLIENT_ID: ${THAID_CLIENT_ID:-}
+      THAID_CLIENT_SECRET: ${THAID_CLIENT_SECRET:-}
+      THAID_ISSUER: ${THAID_ISSUER:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 3s
+
+  worker:
+    <<: *app
+    command: ["node", "worker/index.ts"]
+    # No depends_on: the worker keeps retrying until the website has created the tables,
+    # while Compose would leave it off for good if the website failed to start once.
+    # Lets a scanner read that is under way finish.
+    stop_grace_period: 60s
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      APP_URL: ${APP_URL:?}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}

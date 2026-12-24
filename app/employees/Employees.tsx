@@ -62,17 +62,17 @@ export function Employees({ rows, unknown, me, sso, thaid, citizenReady }: { row
   return (
     <>
       {holder}
-      <PageHead title="พนักงาน" sub="รหัสพนักงานคือรหัสที่ใช้ในเครื่องสแกน"><span className="actions"><Button onClick={() => setImporting(true)}>นำเข้า Excel</Button><Button type="primary" onClick={() => setEditing({})}>เพิ่มพนักงาน</Button></span></PageHead>
+      <PageHead title="บุคลากร" sub="รหัสในเครื่องสแกนใช้จับคู่เวลาเข้าออก"><span className="actions"><Button onClick={() => setImporting(true)}>นำเข้า Excel</Button><Button type="primary" onClick={() => setEditing({})}>เพิ่มบุคลากร</Button></span></PageHead>
       {missing > 0 && <Alert type="warning" showIcon style={{ marginBottom: 12 }} title={`${missing} คนยังไม่มี${need} จึงเข้าสู่ระบบไม่ได้`} />}
       <Tabs
         defaultActiveKey={rows.length ? 'all' : 'unknown'}
         items={[
           {
             key: 'all',
-            label: `พนักงาน (${rows.length})`,
+            label: `บุคลากร (${rows.length})`,
             children: (
               <>
-                <Input.Search aria-label="ค้นหาพนักงาน" placeholder="ค้นหาชื่อหรือรหัส" className="search" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Input.Search aria-label="ค้นหาบุคลากร" placeholder="ค้นหาชื่อหรือรหัส" className="search" allowClear value={search} onChange={(e) => setSearch(e.target.value)} />
                 <DataList<EmployeeRow>
                   rowKey="id"
                   dataSource={shown}
@@ -87,7 +87,7 @@ export function Employees({ rows, unknown, me, sso, thaid, citizenReady }: { row
                     </>
                   )}
                   scroll={{ x: 1020 }}
-                  locale={{ emptyText: rows.length ? 'ไม่พบพนักงานที่ค้นหา' : 'ยังไม่มีพนักงาน เพิ่มได้จากแท็บ "รหัสที่ยังไม่มีชื่อ"' }}
+                  locale={{ emptyText: rows.length ? 'ไม่พบบุคลากรที่ค้นหา' : 'ยังไม่มีบุคลากร เพิ่มได้จากแท็บ "รหัสที่ยังไม่มีชื่อ"' }}
                   columns={[
                     { title: 'รหัส', dataIndex: 'code', width: 80, className: 'num' },
                     { title: 'ชื่อ', dataIndex: 'name' },
@@ -133,18 +133,18 @@ export function Employees({ rows, unknown, me, sso, thaid, citizenReady }: { row
         ]}
       />
       <ImportEmployees open={importing} onClose={() => setImporting(false)} />
-      <Modal title={editing?.id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={form.submit} okText="บันทึก" confirmLoading={pending} destroyOnHidden>
+      <Modal title={editing?.id ? 'แก้ไขบุคลากร' : 'เพิ่มบุคลากร'} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={form.submit} okText="บันทึก" confirmLoading={pending} destroyOnHidden>
         {editing && (
           <Form form={form} clearOnDestroy layout="vertical" initialValues={editing} onFinish={(v) => run(() => saveEmployee({ ...v, ...(v.remove_citizen && { citizen_id: '' }), id: editing.id }), 'บันทึกแล้ว', () => setEditing(null))}>
-            <Form.Item name="code" label="รหัสพนักงาน" extra={editing.id ? 'ถ้าเปลี่ยน ชื่อที่ใช้เข้าสู่ระบบจะเปลี่ยนตาม' : undefined} rules={[{ required: true, pattern: /^\d+$/, message: 'กรอกเป็นตัวเลข' }]}><Input inputMode="numeric" /></Form.Item>
+            <Form.Item name="code" label="รหัสในเครื่องสแกน" extra={editing.id ? 'ถ้าเปลี่ยน ชื่อที่ใช้เข้าสู่ระบบจะเปลี่ยนตาม' : undefined} rules={[{ required: true, pattern: /^\d+$/, message: 'กรอกเป็นตัวเลข' }]}><Input inputMode="numeric" /></Form.Item>
             <Form.Item name="name" label="ชื่อ-นามสกุล" rules={[{ required: true, whitespace: true, message: 'กรุณากรอกชื่อ' }]}><Input autoFocus maxLength={200} /></Form.Item>
-            <Form.Item name="staff_code" label="รหัสบุคลากร" extra="รหัสจากบัญชีมหาวิทยาลัย ใช้จับคู่ตอนเข้าสู่ระบบ ถ้าเปลี่ยนรหัสเดิม พนักงานต้องเข้าสู่ระบบใหม่"><Input maxLength={64} /></Form.Item>
+            <Form.Item name="staff_code" label="รหัสบุคลากร" extra="รหัสจากบัญชีมหาวิทยาลัย ใช้จับคู่ตอนเข้าสู่ระบบ ถ้าเปลี่ยนรหัสเดิม บุคลากรต้องเข้าสู่ระบบใหม่"><Input maxLength={64} /></Form.Item>
             <Form.Item
               name="citizen_id"
               label="เลขบัตรประชาชน"
               extra={
                 !citizenReady ? 'ยังใส่ไม่ได้ ไม่มี CITIZEN_ID_KEY ใน .env ให้รัน npm run setup แล้วเปิดเว็บใหม่'
-                : editing.citizen_last4 ? `ตอนนี้คือ ${maskCitizen(editing.citizen_last4)} เว้นว่างเพื่อใช้เลขเดิม ถ้าเปลี่ยน พนักงานต้องเข้าสู่ระบบใหม่`
+                : editing.citizen_last4 ? `ตอนนี้คือ ${maskCitizen(editing.citizen_last4)} เว้นว่างเพื่อใช้เลขเดิม ถ้าเปลี่ยน บุคลากรต้องเข้าสู่ระบบใหม่`
                 : 'ใช้จับคู่ตอนเข้าด้วย ThaID หลังบันทึกจะแสดงเฉพาะ 4 ตัวท้าย'
               }
             >
@@ -157,11 +157,11 @@ export function Employees({ rows, unknown, me, sso, thaid, citizenReady }: { row
           </Form>
         )}
       </Modal>
-      <Modal title="รหัสผ่านชั่วคราว" open={Boolean(issued)} onCancel={() => setIssued(null)} footer={<Button type="primary" onClick={() => setIssued(null)}>ส่งให้พนักงานแล้ว</Button>} mask={{ closable: false }}>
+      <Modal title="รหัสผ่านชั่วคราว" open={Boolean(issued)} onCancel={() => setIssued(null)} footer={<Button type="primary" onClick={() => setIssued(null)}>ส่งให้บุคลากรแล้ว</Button>} mask={{ closable: false }}>
         {issued && (
           <>
             <p>ส่งให้ {issued.name} โดยตรง รหัสนี้แสดงครั้งเดียว และต้องเปลี่ยนเมื่อเข้าครั้งแรก</p>
-            <p>รหัสพนักงาน: <Typography.Text strong copyable>{issued.username}</Typography.Text></p>
+            <p>รหัสในเครื่องสแกน: <Typography.Text strong copyable>{issued.username}</Typography.Text></p>
             <p>รหัสผ่าน: <Typography.Text strong copyable>{issued.password}</Typography.Text></p>
           </>
         )}

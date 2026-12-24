@@ -36,7 +36,7 @@ export function ImportEmployees({ open, onClose }: { open: boolean; onClose: () 
 
   return (
     <Modal
-      title="นำเข้าพนักงานจาก Excel"
+      title="นำเข้าบุคลากรจาก Excel"
       open={open}
       onCancel={close}
       width={picked ? 1120 : 560}

@@ -11,7 +11,7 @@ export async function GET() {
   const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
 
   const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet('พนักงาน', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const sheet = book.addWorksheet('บุคลากร', { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.addRow(['รหัสในเครื่องสแกน', 'ชื่อ-นามสกุล', 'รหัสบุคลากร', 'เลขบัตรประชาชน (เว้นว่าง = ใช้เลขเดิม)', 'หน่วยงาน', 'วันเริ่มงาน', 'วันสิ้นสุด', 'สแกนล่าสุด (ดูประกอบ)']).font = { bold: true };
   for (const u of unknown.sort((a, b) => Number(a.code) - Number(b.code))) sheet.addRow([Number(u.code), null, null, null, null, day(u.first), null, day(u.last)]);
   for (const p of people) sheet.addRow([Number(p.code), p.name, p.staff_code, null, p.department, day(p.start_date), day(p.end_date)]);

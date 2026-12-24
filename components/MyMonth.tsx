@@ -1,6 +1,6 @@
 'use client';
 
-import { Segmented } from 'antd';
+import { Segmented, Tag } from 'antd';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { longDate, moment } from '../lib/format.ts';
@@ -13,9 +13,9 @@ import { PushToggle } from './PushToggle.tsx';
 
 /** When the scanners were last read. Carries no address or error text, because employees see it. */
 export type Freshness = { at: string | null; stale: boolean };
-type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work; pushKey: string | null };
+type Props = { days: Day[]; today: Day | null; todayDate: string; month: string; thisMonth: string; firstMonth: string; freshness: Freshness | null; work: Work; pushKey: string | null; name: string };
 
-export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work, pushKey }: Props) {
+export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, freshness, work, pushKey, name }: Props) {
   const router = useRouter();
   const [loading, start] = useTransition();
   const [filter, setFilter] = useState<'all' | 'check'>('all');
@@ -45,7 +45,7 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
   return (
     <div className="my">
       <h1 className="sr-only">เวลาของฉัน</h1>
-      {today && <TodayCard day={today} freshness={freshness} work={work} />}
+      {today && <TodayCard name={name} day={today} freshness={freshness} work={work} />}
       {pushKey && <PushToggle publicKey={pushKey} />}
       <MonthNav month={month} first={firstMonth} last={thisMonth} onChange={go} />
       <div key={month} className={`month-view ${view.from}`}>
@@ -68,12 +68,12 @@ export function MyMonth({ days, today, todayDate, month, thisMonth, firstMonth, 
   );
 }
 
-function TodayCard({ day, freshness, work }: { day: Day; freshness: Freshness | null; work: Work }) {
+function TodayCard({ name, day, freshness, work }: { name: string; day: Day; freshness: Freshness | null; work: Work }) {
   const out = day.status === 'working' ? null : day.out; // a midday scan is not leaving yet
   return (
     <section className="panel today">
-      <h2>วันนี้</h2>
-      <p>{longDate(day.date)}</p>
+      <h2>สวัสดี {name}</h2>
+      <p>{longDate(day.date)} <Tag color="blue">วันนี้</Tag></p>
       {/* Keyed by the time, so a newly arrived scan animates in. */}
       <dl className="times">
         <div><dt>เข้า</dt><dd key={day.in}>{day.in ?? '-'}</dd></div>

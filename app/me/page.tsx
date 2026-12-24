@@ -32,6 +32,7 @@ export default async function Page({ searchParams }: PageProps<'/me'>) {
   return (
     <Shell user={user}>
       <MyMonth
+        name={employee?.name ?? user.name}
         days={row?.days ?? []}
         today={current?.days[0] ?? null}
         todayDate={now.date}

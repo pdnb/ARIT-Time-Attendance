@@ -10,7 +10,7 @@ export function LoginForm({ sso, thaid, error }: { sso?: string; thaid?: string;
   const { run, pending } = useAction();
   const [admin, setAdmin] = useState(false);
   const other = Boolean(sso || thaid); // passwords are then for admins only
-  const user = other ? 'ชื่อผู้ใช้' : 'รหัสพนักงาน';
+  const user = other ? 'ชื่อผู้ใช้' : 'รหัสในเครื่องสแกน';
   return (
     <AuthFrame title="เข้าสู่ระบบ" sub="ดูเวลาเข้า-ออกงานของคุณ">
       {error && <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} />}
@@ -25,7 +25,6 @@ export function LoginForm({ sso, thaid, error }: { sso?: string; thaid?: string;
           <Button type="primary" htmlType="submit" size="large" block loading={pending}>{other ? 'เข้าด้วยรหัสผ่าน' : 'เข้าสู่ระบบ'}</Button>
         </Form>
       )}
-      <p style={{ margin: '16px 0 0' }}>{other ? 'เข้าไม่ได้' : 'ลืมรหัสผ่าน'} ติดต่อผู้ดูแลระบบ</p>
     </AuthFrame>
   );
 }
