@@ -72,7 +72,7 @@ function TodayCard({ name, day, freshness, work }: { name: string; day: Day; fre
   const out = day.status === 'working' ? null : day.out; // a midday scan is not leaving yet
   return (
     <section className="panel today">
-      <h2>{name}</h2>
+      <h2>สวัสดี {name}</h2>
       <p>{longDate(day.date)}</p>
       {/* Keyed by the time, so a newly arrived scan animates in. */}
       <dl className="times">
