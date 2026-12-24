@@ -31,6 +31,36 @@ npm run worker
 
 เว็บอยู่ที่ <http://localhost:3100> ส่วน `worker` ดึงข้อมูลทุก 5 นาที และอ่านเต็มคืนละครั้ง
 
+## Deploy บน Coolify
+
+ใช้ `docker-compose.yml` ซึ่งเปิดทั้งเว็บ (`web`) และ `worker` ส่วน PostgreSQL สร้างแยกใน Coolify เพื่อตั้งสำรองข้อมูลได้
+
+**เซิร์ฟเวอร์ Coolify ต้องต่อถึงเครื่องสแกนทาง TCP 5005** ตรวจจากเซิร์ฟเวอร์ก่อนด้วย `nc -vz 10.7.86.9 5005` และ `nc -vz 10.7.86.10 5005`
+
+1. สร้าง PostgreSQL ใน Coolify และตั้งสำรองข้อมูล ไม่ต้องเปิดพอร์ตสาธารณะ
+2. ถ้ามีข้อมูลในเครื่องเดิม ให้ปิดเว็บและ `worker` เดิม แล้วย้ายฐานก่อน deploy ครั้งแรก (PostgreSQL ใหม่ต้องไม่เก่ากว่าของเดิม)
+   - เครื่องเดิม: `pg_dump -Fc --no-owner --no-acl -f arit.dump "<DATABASE_URL เดิม>"`
+   - ฐานใหม่ที่ยังว่าง: `pg_restore --no-owner --no-acl --exit-on-error -d "<DATABASE_URL ใหม่>" arit.dump`
+   - ไฟล์ `arit.dump` มีข้อมูลบุคลากร ลบเมื่อไม่ใช้แล้ว
+3. สร้าง Application จาก repository นี้ เลือก Build Pack เป็น **Docker Compose** และไฟล์ `/docker-compose.yml` ให้อยู่ server และ destination เดียวกับฐานข้อมูล
+4. เปิด **Connect to Predefined Network** เพื่อให้ต่อฐานข้อมูลได้
+5. ใส่ Environment Variables ตามตาราง และปิด **Available during build** ของทุกค่า เพราะตอน build ไม่ต้องใช้ และรหัสลับไม่ควรติดไปกับ image
+6. ใส่ Domain ของ `web` เป็น `https://timeview.sru.ac.th:3100` (`3100` คือพอร์ตใน container ผู้ใช้ยังเข้าที่ `https://timeview.sru.ac.th`)
+7. Deploy ถ้าเป็นฐานใหม่ รหัสผ่านชั่วคราวของ `admin` อยู่ใน log ของ `web` ให้เข้าไปเปลี่ยนทันที
+8. ดู log ของ `worker` ว่าอ่านเครื่องสแกนได้ทั้งสองเครื่อง
+
+| ตัวแปร | ค่า |
+| --- | --- |
+| `DATABASE_URL` | บังคับ ใช้ URL แบบ internal ของ PostgreSQL ใน Coolify |
+| `CITIZEN_ID_KEY` | บังคับ อย่างน้อย 32 ตัวอักษร **ถ้าย้ายข้อมูลเดิมต้องใช้ค่าเดิม** ถ้าเริ่มใหม่ให้สร้างด้วย `openssl rand -hex 32` แล้วสำรองไว้ |
+| `APP_URL` | บังคับ `https://timeview.sru.ac.th` |
+| `VAPID_*` | ถ้าใช้แจ้งเตือน ย้ายข้อมูลเดิมต้องใช้ค่าเดิม |
+| `OAUTH_*`, `THAID_*` | ถ้าใช้ SSO หรือ ThaID ดูหัวข้อด้านล่าง |
+
+- `COOKIE_SECURE` เป็น `true` ให้แล้ว จึงต้องเข้าผ่าน HTTPS
+- ตารางในฐานข้อมูลอัปเดตเองทุกครั้งที่ `web` เริ่มทำงาน ไม่ต้องรัน `npm run setup`
+- ห้ามเปิดสอง `worker` กับเครื่องสแกนชุดเดียวกัน รวมถึง `worker` ในเครื่องเดิม
+
 ## เริ่มใช้
 
 1. เข้าด้วย `admin` แล้วเปลี่ยนรหัสผ่าน

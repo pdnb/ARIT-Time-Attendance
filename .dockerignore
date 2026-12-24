@@ -1,0 +1,11 @@
+.git
+.claude
+.env*
+.next
+node_modules
+**/*.tsbuildinfo
+docs
+tests
+hip-cmi681s/data
+hip-cmi681s/test
+README.md
