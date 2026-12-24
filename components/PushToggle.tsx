@@ -74,7 +74,7 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
     <section className="panel push">
       <div>
         <label htmlFor="push">การแจ้งเตือน</label>
-        <p>{HELP[state] ?? 'เมื่อสแกนนิ้วแล้ว และเมื่อมีวันที่ต้องตรวจสอบ'}</p>
+        <p>{HELP[state] ?? 'เตือนก่อนเข้างานและหลังเลิกงานถ้ายังไม่สแกน'}</p>
       </div>
       {!HELP[state] && <Switch id="push" checked={state === 'on'} loading={pending || state === 'checking'} onChange={(on) => (on ? enable() : disable())} />}
     </section>

@@ -303,12 +303,59 @@ test('a scan is announced once, to its own person', async () => {
   await fresh();
   const me = await subscriber();
   await subscriber();
-  await scan(me.code, '2026-12-22T08:24');
+  await scan(me.code, '2026-12-22T10:24');
   await readAt('2026-12-21T00:00'); // too old for the missing-day check, which is tested separately
   const box = outbox();
-  await sendNotices(wall('2026-12-22T08:29'), box.send);
-  await sendNotices(wall('2026-12-22T08:30'), box.send);
-  assert.deepEqual(box.messages, [{ to: me.code, body: 'บันทึกการสแกน 08:24 น.' }]);
+  await sendNotices(wall('2026-12-22T10:29'), box.send);
+  await sendNotices(wall('2026-12-22T10:30'), box.send);
+  assert.deepEqual(box.messages, [{ to: me.code, body: 'บันทึกการสแกน 10:24 น.' }]);
+});
+
+test('people who have not scanned are reminded once, 10 minutes before work', async () => {
+  await fresh();
+  await readAt('2026-12-21T00:00');
+  const missing = await subscriber();
+  const here = await subscriber();
+  await scan(here.code, '2026-12-22T07:30');
+  const box = outbox();
+  for (const time of ['08:19', '08:20', '08:21']) await sendNotices(wall(`2026-12-22T${time}`), box.send);
+  assert.deepEqual(box.messages, [{ to: missing.code, body: 'เริ่มงาน 08:30 น. อย่าลืมสแกนเข้า' }]);
+
+  await q("INSERT INTO holidays VALUES ('2026-12-23', 'วันหยุด')");
+  await sendNotices(wall('2026-12-23T08:20'), box.send);
+  await sendNotices(wall('2026-12-26T08:20'), box.send); // Saturday
+  assert.equal(box.messages.length, 1);
+});
+
+test('people at work without a scan out are reminded once, when every scanner was read after work', async () => {
+  await fresh();
+  const forgot = await subscriber();
+  const left = await subscriber();
+  await subscriber(); // not at work
+  await scan(forgot.code, '2026-12-22T08:05');
+  await scan(left.code, '2026-12-22T08:05');
+  await scan(left.code, '2026-12-22T16:31');
+  const box = outbox();
+  const reminders = () => box.messages.filter((m) => m.body.includes('อย่าลืม'));
+  await readAt('2026-12-22T16:39');
+  await sendNotices(wall('2026-12-22T16:45'), box.send);
+  assert.deepEqual(reminders(), []);
+  await readAt('2026-12-22T16:41');
+  await sendNotices(wall('2026-12-22T16:44'), box.send);
+  assert.deepEqual(reminders(), []);
+  await sendNotices(wall('2026-12-22T16:46'), box.send);
+  await sendNotices(wall('2026-12-22T16:47'), box.send);
+  assert.deepEqual(reminders(), [{ to: forgot.code, body: 'ยังไม่พบการสแกนออกหลังเลิกงาน 16:30 น. อย่าลืมสแกนออก' }]);
+});
+
+test('an older database accepts reminders after setup', async () => {
+  await fresh();
+  await q('ALTER TABLE notices DROP CONSTRAINT notices_kind_check');
+  await q("ALTER TABLE notices ADD CONSTRAINT notices_kind_check CHECK (kind IN ('scan', 'check'))");
+  await prepareDatabase();
+  const { employeeId } = await subscriber();
+  await q("INSERT INTO notices (employee_id, kind, key) VALUES ($1, 'start', '2026-12-22'), ($1, 'end', '2026-12-22')", [employeeId]);
+  await assert.rejects(q("INSERT INTO notices (employee_id, kind, key) VALUES ($1, 'other', 'x')", [employeeId]), /check constraint/);
 });
 
 test('missing days wait for 09:00 and for every scanner, then arrive as one message', async () => {
