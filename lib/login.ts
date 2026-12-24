@@ -29,13 +29,15 @@ export async function login(username: string, password: string): Promise<string 
 /** Signs in the employee with this staff code or citizen ID hash, creating their account the first time. */
 export async function ssoLogin(value: string, by: 'staff_code' | 'citizen_hash' = 'staff_code'): Promise<{ token: string } | { error: 'unknown' | 'closed' }> {
   const find = async () =>
-    (await q<{ id: number; code: string; user_id: number | null; active: boolean | null; ended: boolean | null }>(
-      `SELECT e.id, e.code, u.id AS user_id, u.active, e.end_date < (now() AT TIME ZONE 'Asia/Bangkok')::date AS ended
+    (await q<{ id: number; code: string; user_id: number | null; active: boolean | null; ended: boolean | null; closed: boolean }>(
+      `SELECT e.id, e.code, u.id AS user_id, u.active, e.end_date < (now() AT TIME ZONE 'Asia/Bangkok')::date AS ended,
+         EXISTS (SELECT FROM employee_closures c WHERE c.employee_id = e.id AND c.to_date IS NULL) AS closed
        FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.${by} = $1`,
       [value],
     ))[0];
   let person = await find();
   if (!person) return { error: 'unknown' };
+  if (person.closed) return { error: 'closed' };
   if (!person.user_id) {
     if (person.ended) return { error: 'closed' };
     // Two first sign-ins at once: one inserts, both then find the same account.
@@ -43,7 +45,7 @@ export async function ssoLogin(value: string, by: 'staff_code' | 'citizen_hash' 
     person = await find();
     if (!person?.user_id) throw new Error('could not create the account');
   }
-  return person.active ? { token: await createSession(person.user_id!) } : { error: 'closed' };
+  return person.active && !person.closed ? { token: await createSession(person.user_id!) } : { error: 'closed' };
 }
 
 export async function createSession(userId: number): Promise<string> {

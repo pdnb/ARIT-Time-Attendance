@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { encodeRecord, encodeRecord32, mockDevice } from '../hip-cmi681s/test/mock-device.js';
-import { getAttendance, getUnknownCodes } from '../lib/attendance.ts';
+import { getAttendance, getMonthReport, getUnknownCodes } from '../lib/attendance.ts';
 import { pool, q, tx } from '../lib/db.ts';
 import { citizenHash } from '../lib/citizenId.ts';
 import { applyImport, planImport, publicRow, signOutIfReassigned } from '../lib/employeeImport.ts';
+import { setEmployeeActive } from '../lib/employment.ts';
 import { login, setPassword, ssoLogin, userOf } from '../lib/login.ts';
 import { hasPushSubscription, removePushSubscription, savePushSubscription, sendNotices, type Send } from '../lib/notices.ts';
 import { prepareDatabase } from '../lib/setup.ts';
@@ -87,6 +88,48 @@ test('attendance joins both scanners and respects employment dates', async (t) =
   const [row] = await getAttendance('2026-12-21', '2026-12-23', e.id, now);
   assert.deepEqual(row.days.map((d) => [d.date, d.in, d.out, d.status]), [['2026-12-22', null, null, 'absent'], ['2026-12-23', '08:05', '16:45', 'complete']]);
   assert.ok(a.id !== b.id);
+});
+
+test('a closed employee stops counting and cannot sign in until reopened', async () => {
+  const [e] = await q<{ id: number }>("INSERT INTO employees (code, name, staff_code) VALUES ('751', 'ปิด', 'X-751') RETURNING id");
+  const now = { date: '2026-12-31', minutes: 0 };
+  const dates = async (from: string, to: string) => (await getAttendance(from, to, undefined, now)).find((r) => r.employee.id === e.id)?.days.map((d) => d.date);
+
+  const reported = async (month: string) => (await getMonthReport(month, now)).some((r) => r.employee.id === e.id);
+  assert.equal(await reported('2026-11'), true);
+  await setEmployeeActive(e.id, false, '2026-12-22'); // before they ever had an account
+  await setEmployeeActive(e.id, false, '2026-12-24'); // again: keeps the first date
+  assert.deepEqual(await ssoLogin('X-751'), { error: 'closed' });
+  assert.equal((await q('SELECT 1 FROM users WHERE employee_id = $1', [e.id])).length, 0);
+  assert.deepEqual(await dates('2026-12-21', '2026-12-25'), ['2026-12-21']);
+  assert.equal(await dates('2026-12-22', '2026-12-25'), undefined);
+
+  assert.deepEqual([await reported('2026-11'), await reported('2026-12')], [false, false]); // months worked before closing too
+
+  await setEmployeeActive(e.id, true, '2026-12-24');
+  assert.deepEqual([await reported('2026-11'), await reported('2026-12')], [true, true]);
+  assert.deepEqual(await dates('2026-12-21', '2026-12-25'), ['2026-12-21', '2026-12-24', '2026-12-25']);
+  const { token } = (await ssoLogin('X-751')) as { token: string };
+  const user = (await userOf(token))!;
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/751';
+  await savePushSubscription(user.id, { endpoint, p256dh: 'p'.repeat(20), auth: 'a'.repeat(20) });
+
+  await setEmployeeActive(e.id, false, '2026-12-25');
+  assert.equal(await userOf(token), null);
+  assert.deepEqual(await ssoLogin('X-751'), { error: 'closed' });
+  assert.equal(await hasPushSubscription(user.id, endpoint), false);
+  await setEmployeeActive(e.id, true, '2026-12-25'); // same day: as if never closed
+  assert.deepEqual(await dates('2026-12-24', '2026-12-25'), ['2026-12-24', '2026-12-25']);
+  assert.ok('token' in (await ssoLogin('X-751')));
+  await assert.rejects(setEmployeeActive(999999, false, '2026-12-25'), /ไม่พบบุคลากรนี้/);
+});
+
+test('setup turns accounts closed earlier into closed employees, once', async () => {
+  const [e] = await q<{ id: number }>("INSERT INTO employees (code, name) VALUES ('752', 'ปิดเดิม') RETURNING id");
+  await q("INSERT INTO users (username, role, employee_id, active) VALUES ('752', 'employee', $1, false)", [e.id]);
+  await prepareDatabase();
+  await prepareDatabase();
+  assert.equal((await q('SELECT 1 FROM employee_closures WHERE employee_id = $1 AND to_date IS NULL', [e.id])).length, 1);
 });
 
 test('login, forced change, lockout and sign-out on reset', async () => {

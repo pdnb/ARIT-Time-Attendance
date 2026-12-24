@@ -30,6 +30,19 @@ CREATE TABLE IF NOT EXISTS users (
 );
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL; -- empty for people who only use the university sign-in
 
+-- Periods in which a person is turned off: from_date is the first day that does not count, to_date the day they count again.
+CREATE TABLE IF NOT EXISTS employee_closures (
+  employee_id integer NOT NULL REFERENCES employees(id),
+  from_date date NOT NULL,
+  to_date date CHECK (to_date > from_date),
+  PRIMARY KEY (employee_id, from_date)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS employee_closures_open ON employee_closures (employee_id) WHERE to_date IS NULL;
+-- Accounts turned off before this table existed.
+INSERT INTO employee_closures (employee_id, from_date)
+  SELECT employee_id, (now() AT TIME ZONE 'Asia/Bangkok')::date FROM users WHERE NOT active AND employee_id IS NOT NULL
+  ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,

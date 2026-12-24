@@ -7,11 +7,12 @@ import { q, tx } from '../lib/db.ts';
 import { citizenHash, citizenId, isCitizenId } from '../lib/citizenId.ts';
 import { applyImport, signOutIfReassigned, MAX_IMPORT_BYTES, planImport, publicRow, readEmployeeFile, type ImportRow } from '../lib/employeeImport.ts';
 import { createSession, endSession, login, setPassword, type User } from '../lib/login.ts';
+import { setEmployeeActive as saveEmployeeActive } from '../lib/employment.ts';
 import { ssoEnabled } from '../lib/oauth.ts';
 import { hashPassword, temporaryPassword } from '../lib/passwords.ts';
 import { hasPushSubscription, pushConfig, pushSender, removePushSubscription, savePushSubscription, type Subscription } from '../lib/notices.ts';
 import { Problem } from '../lib/problem.ts';
-import { isDate, toMinutes, type Rules } from '../lib/rules.ts';
+import { isDate, thaiNow, toMinutes, type Rules } from '../lib/rules.ts';
 import { MAX_STAFF_CODE, staffCode } from '../lib/staffCode.ts';
 import { clearSessionCookie, currentUser, sessionToken, setSessionCookie } from '../lib/session.ts';
 
@@ -183,13 +184,18 @@ export async function importEmployees(form: FormData): Promise<Result<number>> {
 export async function issuePassword(employeeId: number): Promise<Result<{ username: string; password: string }>> {
   return admin('account.password', { employeeId }, async (me) => {
     if (me.employee_id === employeeId) throw new Problem('เปลี่ยนรหัสผ่านของตัวเองที่เมนูเปลี่ยนรหัสผ่าน');
-    const [employee] = await q<{ code: string; role: string | null }>('SELECT e.code, u.role FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.id = $1', [employeeId]);
+    const [employee] = await q<{ code: string; role: string | null; closed: boolean }>(
+      `SELECT e.code, u.role, EXISTS (SELECT FROM employee_closures c WHERE c.employee_id = e.id AND c.to_date IS NULL) AS closed
+       FROM employees e LEFT JOIN users u ON u.employee_id = e.id WHERE e.id = $1`,
+      [employeeId],
+    );
     if (!employee) throw new Problem('ไม่พบบุคลากรนี้');
+    if (employee.closed) throw new Problem('บุคลากรคนนี้ปิดใช้งานอยู่ เปิดใช้งานก่อนออกรหัสผ่าน');
     if (ssoEnabled() && employee.role !== 'admin') throw new Problem('บุคลากรเข้าด้วยบัญชีมหาวิทยาลัยหรือ ThaID ออกรหัสผ่านได้เฉพาะผู้ดูแล');
     const password = temporaryPassword();
     const [user] = await q<{ id: number }>(
       `INSERT INTO users (username, password_hash, role, employee_id) VALUES ($1, $2, 'employee', $3)
-       ON CONFLICT (employee_id) DO UPDATE SET active = true RETURNING id`,
+       ON CONFLICT (employee_id) DO UPDATE SET username = users.username RETURNING id`,
       [employee.code, await hashPassword(password), employeeId],
     );
     await setPassword(user.id, password, true);
@@ -197,15 +203,20 @@ export async function issuePassword(employeeId: number): Promise<Result<{ userna
   });
 }
 
-export async function updateAccount(employeeId: number, change: { role?: 'admin' | 'employee'; active?: boolean }): Promise<Result> {
+/** Turns a person on or off as of today, whether or not they have an account. */
+export async function setEmployeeActive(employeeId: number, active: boolean): Promise<Result> {
+  return admin('employee.active', { employeeId, active }, async (me) => {
+    if (typeof active !== 'boolean') throw new Problem('สถานะไม่ถูกต้อง');
+    if (me.employee_id === employeeId) throw new Problem('ปิดการใช้งานของตัวเองไม่ได้');
+    await saveEmployeeActive(whole(employeeId, 'บุคลากร', 1, 2147483647), active, thaiNow().date);
+  });
+}
+
+export async function updateAccount(employeeId: number, change: { role: 'admin' | 'employee' }): Promise<Result> {
   return admin('account.update', { employeeId, change }, async (me) => {
     if (me.employee_id === employeeId) throw new Problem('แก้สิทธิ์ของตัวเองไม่ได้');
-    if (change.role !== undefined && change.role !== 'admin' && change.role !== 'employee') throw new Problem('สิทธิ์ไม่ถูกต้อง');
-    if (change.active !== undefined && typeof change.active !== 'boolean') throw new Problem('สถานะไม่ถูกต้อง');
-    const [user] = await q<{ id: number }>(
-      'UPDATE users SET role = coalesce($2, role), active = coalesce($3, active) WHERE employee_id = $1 RETURNING id',
-      [employeeId, change.role ?? null, change.active ?? null],
-    );
+    if (change.role !== 'admin' && change.role !== 'employee') throw new Problem('สิทธิ์ไม่ถูกต้อง');
+    const [user] = await q<{ id: number }>('UPDATE users SET role = $2 WHERE employee_id = $1 RETURNING id', [employeeId, change.role]);
     if (!user) throw new Problem('บุคลากรคนนี้ยังไม่มีบัญชี');
     await q('DELETE FROM sessions WHERE user_id = $1', [user.id]);
     await q('DELETE FROM push_subscriptions WHERE user_id = $1', [user.id]);
